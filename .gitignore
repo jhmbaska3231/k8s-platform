@@ -1,0 +1,11 @@
+# Bootstrap secrets, must live OFF the repo
+sealed-secrets-master-key.yaml
+*-tls-backup.yaml
+postgres-ssl/
+
+# Generic secret material
+*.env
+.env*
+*.pem
+*.key
+*.crt
