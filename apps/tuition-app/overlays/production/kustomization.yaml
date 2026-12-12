@@ -1,0 +1,17 @@
+# apps/tuition-app/overlays/production/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - sealed-secrets/db-credentials.yaml
+  - sealed-secrets/jwt-secret.yaml
+  - sealed-secrets/s3-backup-credentials.yaml
+
+images:
+  - name: wqlsu524/tuition-backend
+    newTag: v1.0.6
+  - name: wqlsu524/tuition-frontend
+    newTag: v1.0.1
+  - name: wqlsu524/postgres-backup
+    newTag: v1.0.1

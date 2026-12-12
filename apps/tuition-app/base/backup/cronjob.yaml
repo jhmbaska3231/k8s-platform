@@ -1,0 +1,126 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-s3-backup
+spec:
+  schedule: "0 2 * * *"
+  timeZone: "Asia/Singapore"
+  concurrencyPolicy: Forbid   # never run two dumps at once on the same temp PVC
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+          containers:
+            - name: postgres-s3-backup
+              image: wqlsu524/postgres-backup   # tag set by the overlay
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 999
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                seccompProfile:
+                  type: RuntimeDefault
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: db-credentials
+                      key: password
+                - name: PGSSLMODE
+                  value: "require"
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: access-key
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: secret-key
+                - name: AWS_DEFAULT_REGION
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: region
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: endpoint
+                - name: S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: bucket
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -e
+
+                  echo "Configuring AWS CLI..."
+                  aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID"
+                  aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY"
+                  aws configure set default.region "$AWS_DEFAULT_REGION"
+
+                  DATE=$(date +%Y%m%d_%H%M%S)
+                  BACKUP_FILE="/tmp/backup_${DATE}.sql"
+                  S3_KEY="postgres-backups/backup_${DATE}.sql"
+
+                  echo "Starting S3 backup: $S3_KEY"
+                  echo "AWS CLI version: $(aws --version)"
+                  echo "PostgreSQL version: $(pg_dump --version)"
+
+                  echo "Testing database connection..."
+                  pg_isready -h database-service.default.svc.cluster.local -p 5432 -U appuser
+
+                  echo "Creating database backup..."
+                  pg_dump -h database-service.default.svc.cluster.local -U appuser \
+                    --format=custom --compress=9 \
+                    --file="$BACKUP_FILE" \
+                    tuition_center_production
+
+                  if [ -f "$BACKUP_FILE" ] && [ -s "$BACKUP_FILE" ]; then
+                    echo "Local backup successful: $(du -h $BACKUP_FILE | cut -f1)"
+                    echo "Uploading to S3: s3://$S3_BUCKET/$S3_KEY"
+                    aws s3 cp "$BACKUP_FILE" "s3://$S3_BUCKET/$S3_KEY" --endpoint-url="$S3_ENDPOINT"
+
+                    if aws s3 ls "s3://$S3_BUCKET/$S3_KEY" --endpoint-url="$S3_ENDPOINT" > /dev/null; then
+                      echo "S3 upload successful"
+                      rm -f "$BACKUP_FILE"
+                      echo "Backup completed successfully at $(date)"
+                    else
+                      echo "S3 upload failed!"
+                      exit 1
+                    fi
+                  else
+                    echo "Local backup failed!"
+                    exit 1
+                  fi
+              volumeMounts:
+                - name: temp-storage
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "200m"
+                  memory: "512Mi"
+          volumes:
+            - name: temp-storage
+              persistentVolumeClaim:
+                claimName: backup-temp-storage-pvc

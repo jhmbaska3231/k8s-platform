@@ -1,0 +1,3 @@
+crds:
+  enabled: true   # install cert-manager's CRDs with the chart
+  keep: true      # keep CRDs on uninstall, so uninstalling the chart doesn't delete every Certificate

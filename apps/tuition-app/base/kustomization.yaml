@@ -1,0 +1,32 @@
+# apps/tuition-app/base/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: default
+
+resources:
+  - default-deny-netpol.yaml
+  - database/statefulset.yaml
+  - database/service.yaml
+  - database/netpol.yaml
+  - backend/deployment.yaml
+  - backend/service.yaml
+  - backend/hpa.yaml
+  - backend/netpol.yaml
+  - frontend/deployment.yaml
+  - frontend/service.yaml
+  - frontend/hpa.yaml
+  - frontend/netpol.yaml
+  - postgres-exporter/deployment.yaml
+  - postgres-exporter/service.yaml
+  - postgres-exporter/netpol.yaml
+  - backup/cronjob.yaml
+  - backup/temp-storage-pvc.yaml
+  - backup/netpol.yaml
+  - ingress.yaml
+  - cert-manager-solver-netpol.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: tuition-app
+    includeSelectors: false

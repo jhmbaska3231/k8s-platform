@@ -1,0 +1,50 @@
+# infrastructure/06-monitoring/helm-values.yaml
+# kube-prometheus-stack — chart version pinned in bootstrap.sh
+prometheus:
+  prometheusSpec:
+    retention: 5d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: longhorn
+          resources:
+            requests:
+              storage: 5Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 1Gi
+      limits:
+        cpu: 500m
+        memory: 2Gi
+
+grafana:
+  persistence:
+    enabled: true
+    storageClassName: longhorn
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+  grafana.ini:
+    unified_alerting:
+      enabled: true
+    alerting:
+      enabled: false
+  # Stop using default admin credentials — see Sealed Secrets section
+  admin:
+    existingSecret: grafana-admin-credentials
+    userKey: admin-user
+    passwordKey: admin-password
+  sidecar:
+    alerts:
+      enabled: true
+      label: grafana_alert
+      searchNamespace: monitoring
+
+alertmanager:
+  enabled: false

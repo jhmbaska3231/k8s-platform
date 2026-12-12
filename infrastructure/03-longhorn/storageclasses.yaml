@@ -1,0 +1,14 @@
+# Only the extra class lives here. The default "longhorn" class (3 replicas)
+# is created by the Longhorn Helm chart; defining it here too would conflict.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-single-replica
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "1"
+  staleReplicaTimeout: "2880"
+  fsType: "ext4"

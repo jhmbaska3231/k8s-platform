@@ -1,0 +1,15 @@
+# infrastructure/00-namespaces/default-labels.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: default
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    name: default
+---
+# infrastructure/00-namespaces/namespaces.yaml holds the rest:
+# monitoring (label name=monitoring), ingress-nginx (name=ingress-nginx),
+# metallb-system, longhorn-system — each with the name= labels your
+# network policies select on.

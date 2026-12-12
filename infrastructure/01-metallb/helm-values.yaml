@@ -1,0 +1,4 @@
+# infrastructure/01-metallb/helm-values.yaml
+# MetalLB chart needs no customization for this setup — file exists
+# so every component follows the same install pattern.
+{}
