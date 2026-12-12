@@ -1,3 +1,4 @@
+# infrastructure/04-cert-manager/cluster-issuer.yaml
 # Production issuer: trusted certificates, strict rate limits
 # (5 duplicate certificates per week).
 apiVersion: cert-manager.io/v1

@@ -8,12 +8,12 @@ cd "$(dirname "$0")"   # all paths below are relative to the repo root
 
 # Pin every chart deliberately. Find current versions with:
 #   helm search repo <repo>/<chart> --versions | head -5
-METALLB_CHART_VERSION=""
-INGRESS_CHART_VERSION=""
-LONGHORN_CHART_VERSION=""          # re-check defaultBackupStore keys if the minor changes
-CERTMANAGER_CHART_VERSION=""       # jetstack versions start with "v"
-SEALEDSECRETS_CHART_VERSION=""     # kubeseal on the host must match its appVersion
-MONITORING_CHART_VERSION=""
+METALLB_CHART_VERSION="0.16.2"
+INGRESS_CHART_VERSION="1.15.1"
+LONGHORN_CHART_VERSION="1.10.5"          # re-check defaultBackupStore keys if the minor changes
+CERTMANAGER_CHART_VERSION="1.21.3"       # jetstack versions start with "v"
+SEALEDSECRETS_CHART_VERSION="0.41.2"     # kubeseal on the host must match its appVersion
+MONITORING_CHART_VERSION="4.6.3"
 
 for v in METALLB_CHART_VERSION INGRESS_CHART_VERSION LONGHORN_CHART_VERSION \
          CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION; do
@@ -68,7 +68,6 @@ retry kubectl apply -f infrastructure/03-longhorn/recurringjobs.yaml
 echo "--- 04: cert-manager"
 helm upgrade --install cert-manager jetstack/cert-manager \
   -n cert-manager --create-namespace --version "${CERTMANAGER_CHART_VERSION}" \
-  --set crds.enabled=true \
   -f infrastructure/04-cert-manager/helm-values.yaml \
   --wait --timeout 5m
 retry kubectl apply -f infrastructure/04-cert-manager/cluster-issuer.yaml

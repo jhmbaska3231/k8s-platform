@@ -7,6 +7,7 @@ resources:
   - sealed-secrets/db-credentials.yaml
   - sealed-secrets/jwt-secret.yaml
   - sealed-secrets/s3-backup-credentials.yaml
+  - sealed-secrets/postgres-ssl-certs.yaml
 
 images:
   - name: wqlsu524/tuition-backend

@@ -1,3 +1,4 @@
+# infrastructure/06-monitoring/servicemonitors.yaml
 # The "release: prometheus" label is required: kube-prometheus-stack only
 # picks up ServiceMonitors carrying its Helm release label by default.
 # Prometheus names each scrape job after the Service, giving

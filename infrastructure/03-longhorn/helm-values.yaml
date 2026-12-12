@@ -1,5 +1,5 @@
 # infrastructure/03-longhorn/helm-values.yaml
-# Longhorn chart 1.9.0. Backup target moved out of defaultSettings in 1.8+.
+# Longhorn chart 1.10.5. Backup target moved out of defaultSettings in 1.8+.
 defaultBackupStore:
   backupTarget: "s3://eduspark-longhorn-backup@hel1/"
   backupTargetCredentialSecret: "longhorn-backup-credentials"
