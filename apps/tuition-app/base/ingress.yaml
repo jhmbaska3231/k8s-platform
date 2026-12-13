@@ -14,10 +14,10 @@ spec:
   ingressClassName: nginx-metallb
   tls:
     - hosts:
-        - eduspark.work
-      secretName: eduspark-tls
+        - yaml.foo
+      secretName: yaml-tls
   rules:
-    - host: eduspark.work
+    - host: yaml.foo
       http:
         paths:
           - path: /api

@@ -50,7 +50,7 @@ spec:
                   name: jwt-secret
                   key: secret
             - name: FRONTEND_URL
-              value: "https://eduspark.work"
+              value: "https://yaml.foo"
             - name: PGSSLMODE
               value: "verify-full"
             - name: NODE_EXTRA_CA_CERTS

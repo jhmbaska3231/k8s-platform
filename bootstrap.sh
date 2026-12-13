@@ -2,18 +2,17 @@
 # k8s-platform bootstrap: apply everything in order onto a fresh cluster.
 # Prereqs: kubeconfig working; Sealed Secrets files present in the repo;
 # on a REBUILD, the original sealed-secrets master key applied first
-# (see docs/runbooks/full-restore.md).
 set -euo pipefail
 cd "$(dirname "$0")"   # all paths below are relative to the repo root
 
 # Pin every chart deliberately. Find current versions with:
 #   helm search repo <repo>/<chart> --versions | head -5
 METALLB_CHART_VERSION="0.16.2"
-INGRESS_CHART_VERSION="1.15.1"
-LONGHORN_CHART_VERSION="1.10.5"          # re-check defaultBackupStore keys if the minor changes
+INGRESS_CHART_VERSION="4.15.1"
+LONGHORN_CHART_VERSION="1.13.0"          # re-check defaultBackupStore keys if the minor changes
 CERTMANAGER_CHART_VERSION="1.21.3"       # jetstack versions start with "v"
-SEALEDSECRETS_CHART_VERSION="0.41.2"     # kubeseal on the host must match its appVersion
-MONITORING_CHART_VERSION="4.6.3"
+SEALEDSECRETS_CHART_VERSION="2.22.0"     # kubeseal on the host must match its appVersion
+MONITORING_CHART_VERSION="96.2.1"
 
 for v in METALLB_CHART_VERSION INGRESS_CHART_VERSION LONGHORN_CHART_VERSION \
          CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION; do
@@ -37,7 +36,7 @@ helm repo add metallb https://metallb.github.io/metallb --force-update
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx --force-update
 helm repo add longhorn https://charts.longhorn.io --force-update
 helm repo add jetstack https://charts.jetstack.io --force-update
-helm repo add sealed-secrets https://bitnami-labs.github.io/sealed-secrets --force-update
+helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets --force-update
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
 helm repo update
 
