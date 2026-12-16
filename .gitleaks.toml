@@ -1,0 +1,14 @@
+# Keep all of gitleaks built in rules
+[extend]
+useDefault = true
+
+# But skip SealedSecret files: their values are ciphertext, which looks
+# random enough to trip the generic-api-key rule. These patterns match the
+# "sealed-files-are-sealed" hook in .pre-commit-config.yaml, which fails any
+# file here that is not a SealedSecret.
+[[allowlists]]
+description = "SealedSecrets contain encrypted values, not plaintext secrets"
+paths = [
+  '''(^|/)sealed-secrets/.*\.ya?ml$''',
+  '''-sealed\.ya?ml$''',
+]
