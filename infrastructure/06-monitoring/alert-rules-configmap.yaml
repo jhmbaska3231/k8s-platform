@@ -7,12 +7,12 @@ metadata:
   labels:
     grafana_alert: ""
 data:
-  eduspark-alerts.yaml: |
+  yaml-alerts.yaml: |
     apiVersion: 1
     groups:
       - orgId: 1
-        name: eduspark-critical
-        folder: EduSpark
+        name: yaml-critical
+        folder: Yaml
         interval: 1m
         rules:
           - uid: backend-down

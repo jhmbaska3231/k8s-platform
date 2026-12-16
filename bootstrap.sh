@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # k8s-platform bootstrap: apply everything in order onto a fresh cluster.
-# Prereqs: kubeconfig working; Sealed Secrets files present in the repo;
-# on a REBUILD, the original sealed-secrets master key applied first
+# Prereqs: kubeconfig working, Sealed Secrets files present in the repo.
 set -euo pipefail
 cd "$(dirname "$0")"   # all paths below are relative to the repo root
 
@@ -9,9 +8,9 @@ cd "$(dirname "$0")"   # all paths below are relative to the repo root
 #   helm search repo <repo>/<chart> --versions | head -5
 METALLB_CHART_VERSION="0.16.2"
 INGRESS_CHART_VERSION="4.15.1"
-LONGHORN_CHART_VERSION="1.13.0"          # re-check defaultBackupStore keys if the minor changes
-CERTMANAGER_CHART_VERSION="1.21.3"       # jetstack versions start with "v"
-SEALEDSECRETS_CHART_VERSION="2.22.0"     # kubeseal on the host must match its appVersion
+LONGHORN_CHART_VERSION="1.13.0"        # re-check defaultBackupStore keys if the minor changes
+CERTMANAGER_CHART_VERSION="v1.21.3"    # jetstack versions start with "v"
+SEALEDSECRETS_CHART_VERSION="2.22.0"   # kubeseal on the host must match its appVersion
 MONITORING_CHART_VERSION="96.2.1"
 
 for v in METALLB_CHART_VERSION INGRESS_CHART_VERSION LONGHORN_CHART_VERSION \

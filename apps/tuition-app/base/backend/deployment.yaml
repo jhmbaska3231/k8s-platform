@@ -50,7 +50,7 @@ spec:
                   name: jwt-secret
                   key: secret
             - name: FRONTEND_URL
-              value: "https://yaml.foo"
+              value: "https://tuition.walkonwater.foo"
             - name: PGSSLMODE
               value: "verify-full"
             - name: NODE_EXTRA_CA_CERTS

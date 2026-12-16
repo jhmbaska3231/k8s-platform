@@ -14,10 +14,10 @@ spec:
   ingressClassName: nginx-metallb
   tls:
     - hosts:
-        - yaml.foo
-      secretName: yaml-tls
+        - tuition.walkonwater.foo
+      secretName: tuition-tls
   rules:
-    - host: yaml.foo
+    - host: tuition.walkonwater.foo
       http:
         paths:
           - path: /api
