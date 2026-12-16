@@ -7,12 +7,12 @@ metadata:
   labels:
     grafana_alert: ""
 data:
-  yaml-alerts.yaml: |
+  tuition-alerts.yaml: |
     apiVersion: 1
     groups:
       - orgId: 1
-        name: yaml-critical
-        folder: Yaml
+        name: tuition-critical
+        folder: tuition
         interval: 1m
         rules:
           - uid: backend-down

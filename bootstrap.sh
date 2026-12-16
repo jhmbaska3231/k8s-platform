@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # k8s-platform bootstrap: apply everything in order onto a fresh cluster.
-# Prereqs: kubeconfig working, Sealed Secrets files present in the repo.
+# Prereqs: kubeconfig working, Sealed Secrets files present in the repo,
+# and the sealing key pair (tls.crt + tls.key) in SEALED_KEY_DIR, kept OFF
+# the repo. The same key pair is loaded on every build and rebuild, so the
+# SealedSecrets committed here always decrypt.
 set -euo pipefail
 cd "$(dirname "$0")"   # all paths below are relative to the repo root
 
@@ -16,6 +19,16 @@ MONITORING_CHART_VERSION="96.2.1"
 for v in METALLB_CHART_VERSION INGRESS_CHART_VERSION LONGHORN_CHART_VERSION \
          CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION; do
   [[ -n "${!v}" ]] || { echo "ERROR: ${v} is not set" >&2; exit 1; }
+done
+
+
+# Fail fast, before anything is installed, if the sealing key pair is missing.
+SEALED_KEY_DIR="${SEALED_KEY_DIR:-$HOME/.secrets/sealed-secrets}"
+for f in tls.crt tls.key; do
+  [[ -f "${SEALED_KEY_DIR}/${f}" ]] || {
+    echo "ERROR: ${SEALED_KEY_DIR}/${f} not found (sealing key pair)" >&2
+    exit 1
+  }
 done
 
 # Admission webhooks can refuse connections for a few seconds after their
@@ -71,6 +84,13 @@ helm upgrade --install cert-manager jetstack/cert-manager \
 retry kubectl apply -f infrastructure/04-cert-manager/cluster-issuer.yaml
 
 echo "--- 05: Sealed Secrets controller + infrastructure secrets"
+# Load sealing key before the controller starts, the label tells the
+# controller to use it instead of generating a new one.
+kubectl -n kube-system create secret tls sealed-secrets-byo-key \
+  --cert="${SEALED_KEY_DIR}/tls.crt" --key="${SEALED_KEY_DIR}/tls.key" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n kube-system label secret sealed-secrets-byo-key \
+  sealedsecrets.bitnami.com/sealed-secrets-key=active --overwrite
 helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
   -n kube-system --version "${SEALEDSECRETS_CHART_VERSION}" \
   -f infrastructure/05-sealed-secrets/helm-values.yaml \

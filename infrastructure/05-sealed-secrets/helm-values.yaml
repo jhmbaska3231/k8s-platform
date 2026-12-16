@@ -1,3 +1,8 @@
 # infrastructure/05-sealed-secrets/helm-values.yaml
 # sealed-secrets chart — defaults are correct for single-cluster use.
 fullnameOverride: sealed-secrets-controller
+
+# Bring own sealing key (loaded by bootstrap.sh). "0" turns off the
+# automatic 30day key rotation, so the controller only ever uses the key
+# that is backed up off cluster. Rotate it manually instead.
+keyrenewperiod: "0"
