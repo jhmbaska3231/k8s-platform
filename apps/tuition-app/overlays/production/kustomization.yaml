@@ -11,9 +11,9 @@ resources:
 
 images:
   - name: wqlsu524/tuition-backend
-    newTag: v1.0.6
+    newTag: v1.0.8
   - name: wqlsu524/tuition-frontend
-    newTag: v1.0.1
+    newTag: v1.0.3
   # Toolbox for the backup CronJob (built from images/postgres-backup). Keep
   # restore-job.yaml (not processed by Kustomize) pinned to the same tag.
   - name: wqlsu524/postgres-backup
