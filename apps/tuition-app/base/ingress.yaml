@@ -3,9 +3,8 @@ kind: Ingress
 metadata:
   name: app-ingress
   annotations:
-    # Start with staging (untrusted test certificates, generous limits);
-    # switch to letsencrypt-prod once the staging certificate is issued.
-    cert-manager.io/cluster-issuer: letsencrypt-staging
+    # Production issuer (staging was used for the first deploy to test the flow).
+    cert-manager.io/cluster-issuer: letsencrypt-prod
     # HTTPS only; HTTP is redirected to HTTPS by Traefik's port-80 entrypoint.
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     # Run in this order: rate limit, concurrency limit, body size limit.
