@@ -22,6 +22,30 @@ spec:
                   matchLabels:
                     app: backend
                 topologyKey: kubernetes.io/hostname
+      # Wait for Postgres to accept TLS connections before starting the app, so a
+      # fresh database (first-time init) does not crash-loop the backend.
+      initContainers:
+        - name: wait-for-database
+          image: postgres   # tag set by the overlay; only pg_isready is used
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          command:
+            - /bin/sh
+            - -c
+            - until pg_isready -h database-service -p 5432 -t 5; do echo "waiting for database"; sleep 3; done
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "16Mi"
+            limits:
+              cpu: "50m"
+              memory: "64Mi"
       containers:
         - name: backend
           image: wqlsu524/tuition-backend   # tag set by the overlay

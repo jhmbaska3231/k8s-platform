@@ -20,7 +20,7 @@ spec:
         fsGroup: 65534
       containers:
         - name: postgres-exporter
-          image: prometheuscommunity/postgres-exporter:v0.17.1
+          image: prometheuscommunity/postgres-exporter:v0.21.1
           ports:
             - containerPort: 9187
               name: metrics
@@ -32,7 +32,9 @@ spec:
               type: RuntimeDefault
           env:
             - name: DATA_SOURCE_URI
-              value: "database-service:5432/tuition_center_production?sslmode=require"
+              # verify-full like the backend. DATA_SOURCE_URI is deprecated (removed in
+              # exporter v0.22): move it to the --datasource.uri flag before upgrading past 0.21.
+              value: "database-service:5432/tuition_center_production?sslmode=verify-full&sslrootcert=/etc/postgres-ca/server.crt"
             - name: DATA_SOURCE_USER
               value: "appuser"
             - name: DATA_SOURCE_PASS
@@ -40,10 +42,10 @@ spec:
                 secretKeyRef:
                   name: db-credentials
                   key: password
-            - name: PG_EXPORTER_INCLUDE_DATABASES
-              value: "tuition_center_production"
-            - name: PG_EXPORTER_EXCLUDE_DATABASES
-              value: "template0,template1"
+          volumeMounts:
+            - name: postgres-ca
+              mountPath: /etc/postgres-ca
+              readOnly: true
           resources:
             requests:
               cpu: "50m"
@@ -63,3 +65,10 @@ spec:
               port: 9187
             initialDelaySeconds: 10
             periodSeconds: 10
+      volumes:
+        - name: postgres-ca
+          secret:
+            secretName: postgres-ssl-certs
+            items:
+              - key: server.crt
+                path: server.crt

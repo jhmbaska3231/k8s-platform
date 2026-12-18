@@ -1,14 +1,19 @@
 # apps/tuition-app/base/backup/restore-job.yaml
 # Manual restore template, NOT deployed by Kustomize.
-# Usage: set BACKUP_FILE_NAME, then: kubectl apply -f this file;
-# kubectl logs -f job/postgres-s3-restore; kubectl delete job postgres-s3-restore
+# Usage:
+#   1. Set BACKUP_FILE_NAME below (list backups with: aws s3 ls s3://<bucket>/postgres-backups/)
+#   2. kubectl apply -f apps/tuition-app/base/backup/restore-job.yaml
+#   3. kubectl logs -f job/postgres-s3-restore
+#   4. kubectl delete job postgres-s3-restore
+# The image is pinned here because Kustomize does not process this file: keep the
+# tag equal to the one in overlays/production/kustomization.yaml.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: postgres-s3-restore
   namespace: default
 spec:
-  backoffLimit: 1
+  backoffLimit: 0   # a restore must never retry by itself
   template:
     metadata:
       labels:
@@ -21,27 +26,33 @@ spec:
         runAsUser: 999
         runAsGroup: 999
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: postgres-s3-restore
-          image: wqlsu524/postgres-backup:v1.0.1   # explicit: overlay does not touch this file
+          image: wqlsu524/postgres-backup:pg18.7-aws2.37.12-1
           securityContext:
-            runAsNonRoot: true
-            runAsUser: 999
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-            seccompProfile:
-              type: RuntimeDefault
           env:
             - name: BACKUP_FILE_NAME
-              value: "backup_YYYYMMDD_HHMMSS.sql"   # EDIT before each restore
+              value: "backup_YYYYMMDD_HHMMSS.dump"   # EDIT before each restore
+            - name: PGHOST
+              value: "database-service.default.svc.cluster.local"
+            - name: PGUSER
+              value: "appuser"
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
                   name: db-credentials
                   key: password
             - name: PGSSLMODE
-              value: "require"
+              value: "verify-full"
+            - name: PGSSLROOTCERT
+              value: "/etc/postgres-ca/server.crt"
+            - name: HOME
+              value: "/tmp"
             - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
@@ -67,54 +78,46 @@ spec:
                 secretKeyRef:
                   name: s3-backup-credentials
                   key: bucket
+            - name: AWS_REQUEST_CHECKSUM_CALCULATION
+              value: "when_required"
+            - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+              value: "when_required"
           command:
             - /bin/bash
             - -c
             - |
-              set -e
+              set -euo pipefail
+              DB="tuition_center_production"
+              echo "=== Restore of ${BACKUP_FILE_NAME} started at $(date) ==="
+              pg_isready -t 30
+              rm -f /work/*.dump
 
-              DB_HOST="database-service.default.svc.cluster.local"
-              DB_NAME="tuition_center_production"
-              LOCAL_BACKUP="/tmp/$BACKUP_FILE_NAME"
+              echo "Downloading backup..."
+              aws s3 cp "s3://${S3_BUCKET}/postgres-backups/${BACKUP_FILE_NAME}" /work/restore.dump --endpoint-url "${S3_ENDPOINT}" --only-show-errors
+              [ -s /work/restore.dump ] || { echo "download is empty"; exit 1; }
+              echo "downloaded: $(du -h /work/restore.dump | cut -f1)"
 
-              echo "=== PostgreSQL S3 Restore Started ==="
-              echo "Timestamp: $(date)"
-              echo "Backup file: $BACKUP_FILE_NAME"
+              PRE="pre_restore_$(date +%Y%m%d_%H%M%S).dump"
+              echo "Safety copy of the current database: ${PRE}"
+              pg_dump --format=custom --compress=9 --file="/work/${PRE}" "${DB}"
+              aws s3 cp "/work/${PRE}" "s3://${S3_BUCKET}/postgres-backups/${PRE}" --endpoint-url "${S3_ENDPOINT}" --only-show-errors
 
-              aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID"
-              aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY"
-              aws configure set default.region "$AWS_DEFAULT_REGION"
+              echo "Recreating ${DB}..."
+              # WITH (FORCE) terminates open connections (e.g. the backend pool)
+              psql -d postgres -v ON_ERROR_STOP=1 \
+                -c "DROP DATABASE IF EXISTS ${DB} WITH (FORCE);" \
+                -c "CREATE DATABASE ${DB} OWNER appuser;"
+              pg_restore --dbname="${DB}" --exit-on-error --verbose /work/restore.dump
 
-              pg_isready -h $DB_HOST -p 5432 -U appuser || { echo "Database not ready"; exit 1; }
-
-              echo "Downloading backup from S3..."
-              aws s3 cp "s3://$S3_BUCKET/postgres-backups/$BACKUP_FILE_NAME" "$LOCAL_BACKUP" --endpoint-url="$S3_ENDPOINT"
-              [ -s "$LOCAL_BACKUP" ] || { echo "Backup download failed"; exit 1; }
-              echo "Downloaded: $(du -h $LOCAL_BACKUP | cut -f1)"
-
-              PRE_RESTORE="/tmp/pre_restore_$(date +%Y%m%d_%H%M%S).sql"
-              echo "Creating pre-restore backup..."
-              pg_dump -h $DB_HOST -U appuser --format=custom --compress=9 --file="$PRE_RESTORE" $DB_NAME
-              aws s3 cp "$PRE_RESTORE" "s3://$S3_BUCKET/postgres-backups/$(basename $PRE_RESTORE)" --endpoint-url="$S3_ENDPOINT"
-              echo "Pre-restore backup saved to S3"
-
-              echo "Starting database restore..."
-              # WITH (FORCE) terminates open connections (e.g. backend pool); Postgres 13+
-              psql -h $DB_HOST -U appuser -d postgres \
-                -c "DROP DATABASE IF EXISTS $DB_NAME WITH (FORCE);" \
-                -c "CREATE DATABASE $DB_NAME OWNER appuser;"
-
-              pg_restore -h $DB_HOST -U appuser --dbname=$DB_NAME --verbose --clean --if-exists "$LOCAL_BACKUP"
-
-              TABLE_COUNT=$(psql -h $DB_HOST -U appuser -d $DB_NAME -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public';")
-              echo "Restore completed successfully!"
-              echo "Tables restored: $TABLE_COUNT"
-              echo "Completed at: $(date)"
-
-              rm -f "$LOCAL_BACKUP" "$PRE_RESTORE"
+              TABLES=$(psql -d "${DB}" -tA -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';")
+              echo "Restore complete: ${TABLES} tables in public at $(date)"
+              rm -f /work/*.dump
           volumeMounts:
-            - name: temp-storage
-              mountPath: /tmp
+            - name: work
+              mountPath: /work
+            - name: postgres-ca
+              mountPath: /etc/postgres-ca
+              readOnly: true
           resources:
             requests:
               cpu: "100m"
@@ -123,6 +126,12 @@ spec:
               cpu: "500m"
               memory: "1Gi"
       volumes:
-        - name: temp-storage
+        - name: work
           persistentVolumeClaim:
             claimName: backup-temp-storage-pvc
+        - name: postgres-ca
+          secret:
+            secretName: postgres-ssl-certs
+            items:
+              - key: server.crt
+                path: server.crt
