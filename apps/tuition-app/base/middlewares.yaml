@@ -1,0 +1,41 @@
+# apps/tuition-app/base/middlewares.yaml
+# Traefik Middlewares attached to app-ingress. The Ingress refers to them as
+# <namespace>-<name>@kubernetescrd, so the "default-" prefix there must change
+# if the app moves to another namespace.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate-limit
+spec:
+  # Per client IP (Traefik's default for rateLimit): 20 requests/second on
+  # average, with bursts of up to 100, because one page load fetches many
+  # files at once. Needs real client IPs: externalTrafficPolicy: Local.
+  rateLimit:
+    average: 20
+    period: 1s
+    burst: 100
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: in-flight-limit
+spec:
+  # At most 20 simultaneous requests per client IP. sourceCriterion is
+  # required: without it Traefik groups by Host header, which would mean
+  # 20 at a time for the WHOLE site. Note: users behind one shared IP (e.g.
+  # school Wi-Fi) share this limit.
+  inFlightReq:
+    amount: 20
+    sourceCriterion:
+      ipStrategy:
+        depth: 0
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: body-size-limit
+spec:
+  # Reject request bodies over 10 MiB with "413 Request Entity Too Large".
+  # Bodies over 1 MiB are buffered to disk (/tmp) before being forwarded.
+  buffering:
+    maxRequestBodyBytes: 10485760

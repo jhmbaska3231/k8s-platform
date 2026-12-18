@@ -1,0 +1,48 @@
+# infrastructure/02-traefik/helm-values.yaml
+# Traefik ingress controller (replaces the retired one). Chart pinned in
+# bootstrap.sh.
+deployment:
+  replicas: 2
+
+# MetalLB gives the Service the fixed IP that the host's DNAT rule forwards to.
+service:
+  annotations:
+    metallb.io/loadBalancerIPs: "192.168.100.221"
+  spec:
+    type: LoadBalancer
+    externalTrafficPolicy: Local   # keep real client IPs for rate limiting and logs
+
+# MetalLB only announces from worker nodes (L2Advertisement nodeSelector).
+# With Local, the node answering for .221 must run a Traefik pod, so keep
+# Traefik on workers, spread one per node where possible.
+nodeSelector:
+  node-role.kubernetes.io/worker: "worker"
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+          topologyKey: kubernetes.io/hostname
+
+# Keep at least one Traefik pod running while a node is drained.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+# Redirect all HTTP to HTTPS on the port-80 entrypoint. A route with a TLS
+# section only answers HTTPS, so a per-Ingress redirect never sees port 80.
+# priority=1 (the lowest) lets cert-manager's HTTP-01 solver routes win on
+# port 80, so Let's Encrypt can still validate; everything else redirects.
+# ":443" is the public port (the container itself listens on 8443).
+additionalArguments:
+  - --entryPoints.web.http.redirections.entryPoint.to=:443
+  - --entryPoints.web.http.redirections.entryPoint.scheme=https
+  - --entryPoints.web.http.redirections.entryPoint.permanent=true
+  - --entryPoints.web.http.redirections.entryPoint.priority=1

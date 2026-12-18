@@ -10,13 +10,13 @@ cd "$(dirname "$0")"   # all paths below are relative to the repo root
 # Pin every chart deliberately. Find current versions with:
 #   helm search repo <repo>/<chart> --versions | head -5
 METALLB_CHART_VERSION="0.16.2"
-INGRESS_CHART_VERSION="4.15.1"
+TRAEFIK_CHART_VERSION="43.3.1"         # Helm only installs CRDs on first install; on upgrades apply them first (see chart release notes)
 LONGHORN_CHART_VERSION="1.13.0"        # re-check defaultBackupStore keys if the minor changes
 CERTMANAGER_CHART_VERSION="v1.21.3"    # jetstack versions start with "v"
 SEALEDSECRETS_CHART_VERSION="2.22.0"   # kubeseal on the host must match its appVersion
 MONITORING_CHART_VERSION="96.2.1"
 
-for v in METALLB_CHART_VERSION INGRESS_CHART_VERSION LONGHORN_CHART_VERSION \
+for v in METALLB_CHART_VERSION TRAEFIK_CHART_VERSION LONGHORN_CHART_VERSION \
          CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION; do
   [[ -n "${!v}" ]] || { echo "ERROR: ${v} is not set" >&2; exit 1; }
 done
@@ -45,7 +45,7 @@ retry() {
 }
 
 helm repo add metallb https://metallb.github.io/metallb --force-update
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx --force-update
+helm repo add traefik https://traefik.github.io/charts --force-update
 helm repo add longhorn https://charts.longhorn.io --force-update
 helm repo add jetstack https://charts.jetstack.io --force-update
 helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets --force-update
@@ -62,10 +62,10 @@ helm upgrade --install metallb metallb/metallb \
   --wait --timeout 5m
 retry kubectl apply -f infrastructure/01-metallb/ipaddresspool.yaml
 
-echo "--- 02: ingress-nginx (pinned to 192.168.100.221)"
-helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
-  -n ingress-nginx --create-namespace --version "${INGRESS_CHART_VERSION}" \
-  -f infrastructure/02-ingress-nginx/helm-values.yaml \
+echo "--- 02: Traefik ingress controller (pinned to 192.168.100.221)"
+helm upgrade --install traefik traefik/traefik \
+  -n traefik --create-namespace --version "${TRAEFIK_CHART_VERSION}" \
+  -f infrastructure/02-traefik/helm-values.yaml \
   --wait --timeout 5m
 
 echo "--- 03: Longhorn"

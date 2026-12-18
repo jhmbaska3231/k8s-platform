@@ -3,15 +3,15 @@ kind: Ingress
 metadata:
   name: app-ingress
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod   # use letsencrypt-staging while iterating
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
-    # Per client IP. These only work if the controller sees real client IPs,
-    # which requires externalTrafficPolicy: Local on the controller service.
-    nginx.ingress.kubernetes.io/limit-rps: "20"
-    nginx.ingress.kubernetes.io/limit-connections: "20"
+    # Start with staging (untrusted test certificates, generous limits);
+    # switch to letsencrypt-prod once the staging certificate is issued.
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+    # HTTPS only; HTTP is redirected to HTTPS by Traefik's port-80 entrypoint.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # Run in this order: rate limit, concurrency limit, body size limit.
+    traefik.ingress.kubernetes.io/router.middlewares: default-rate-limit@kubernetescrd,default-in-flight-limit@kubernetescrd,default-body-size-limit@kubernetescrd
 spec:
-  ingressClassName: nginx-metallb
+  ingressClassName: traefik
   tls:
     - hosts:
         - tuition.walkonwater.foo
