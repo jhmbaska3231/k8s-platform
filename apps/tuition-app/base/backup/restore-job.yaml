@@ -1,3 +1,4 @@
+# apps/tuition-app/base/backup/restore-job.yaml
 # Manual restore template, NOT deployed by Kustomize.
 # Usage: set BACKUP_FILE_NAME, then: kubectl apply -f this file;
 # kubectl logs -f job/postgres-s3-restore; kubectl delete job postgres-s3-restore

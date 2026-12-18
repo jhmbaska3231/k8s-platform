@@ -1,3 +1,4 @@
+# apps/tuition-app/base/default-deny-netpol.yaml
 # Blocks all ingress and egress for every pod in the namespace unless
 # another policy explicitly allows it. Each component's netpol.yaml then
 # opens exactly the paths that component needs.
