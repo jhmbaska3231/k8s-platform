@@ -49,6 +49,17 @@ spec:
       containers:
         - name: backend
           image: wqlsu524/tuition-backend   # tag set by the overlay
+          # Set by number: if the image names its user (USER nodejs), runAsNonRoot
+          # alone cannot verify that user is non-root and the pod will not start.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            runAsGroup: 65533
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
           ports:
             - containerPort: 8080
           env:
