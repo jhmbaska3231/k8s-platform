@@ -1,0 +1,91 @@
+# apps/tuition-app/base/backup/list-backups-job.yaml
+# Lists the database backups in S3 (read-only), in order pick one for a
+# selective restore. Runs in-cluster with the backup credentials, so no S3
+# keys or AWS CLI are needed on the server. NOT deployed by Kustomize.
+#
+# Usage (generateName gives each run a unique name, so use create, not apply):
+#   kubectl create -f apps/tuition-app/base/backup/list-backups-job.yaml
+#   kubectl -n tuition logs job/<name printed above>
+# Then put the chosen file name into restore-job.yaml's BACKUP_FILE_NAME.
+# Finished runs delete themselves after 1 hour. The image is pinned here:
+# keep it equal to the toolbox tag in overlays/production/kustomization.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: list-backups-
+  namespace: tuition
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: postgres-backup   # reuses the backup netpol: DNS and HTTPS to S3
+        job-type: list-backups
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: list-backups
+          image: wqlsu524/postgres-backup:pg18.7-aws2.37.12-2
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: HOME
+              value: "/tmp"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: s3-backup-credentials
+                  key: access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: s3-backup-credentials
+                  key: secret-key
+            - name: AWS_DEFAULT_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: s3-backup-credentials
+                  key: region
+            - name: S3_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: s3-backup-credentials
+                  key: endpoint
+            - name: S3_BUCKET
+              valueFrom:
+                secretKeyRef:
+                  name: s3-backup-credentials
+                  key: bucket
+            - name: AWS_REQUEST_CHECKSUM_CALCULATION
+              value: "when_required"
+            - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+              value: "when_required"
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              echo "Backups in s3://${S3_BUCKET}/postgres-backups/ (oldest first, times in UTC):"
+              echo "  nightly:     backup_YYYYMMDD_HHMMSS.dump  (restore candidates)"
+              echo "  safety copy: pre_restore_*.dump           (taken by restore-job before it overwrites)"
+              echo
+              aws s3 ls "s3://${S3_BUCKET}/postgres-backups/" --endpoint-url "${S3_ENDPOINT}" --human-readable | sort   # lines start with the upload time, so this sorts oldest first
+              echo
+              echo "Total: $(aws s3 ls "s3://${S3_BUCKET}/postgres-backups/" --endpoint-url "${S3_ENDPOINT}" | wc -l) file(s); the bucket keeps each for 10 days."
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
