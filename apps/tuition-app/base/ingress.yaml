@@ -9,7 +9,7 @@ metadata:
     # HTTPS only; HTTP is redirected to HTTPS by Traefik's port-80 entrypoint.
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
     # Run in this order: rate limit, concurrency limit, body size limit.
-    traefik.ingress.kubernetes.io/router.middlewares: default-rate-limit@kubernetescrd,default-in-flight-limit@kubernetescrd,default-body-size-limit@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: tuition-rate-limit@kubernetescrd,tuition-in-flight-limit@kubernetescrd,tuition-body-size-limit@kubernetescrd
 spec:
   ingressClassName: traefik
   tls:

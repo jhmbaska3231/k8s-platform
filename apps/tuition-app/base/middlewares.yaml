@@ -1,6 +1,6 @@
 # apps/tuition-app/base/middlewares.yaml
 # Traefik Middlewares attached to app-ingress. The Ingress refers to them as
-# <namespace>-<name>@kubernetescrd, so the "default-" prefix there must change
+# <namespace>-<name>@kubernetescrd, so the "tuition-" prefix there must change
 # if the app moves to another namespace.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware

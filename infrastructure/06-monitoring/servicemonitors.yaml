@@ -17,7 +17,7 @@ spec:
       app: backend
   namespaceSelector:
     matchNames:
-      - default
+      - tuition
   endpoints:
     - port: http
       path: /metrics
@@ -37,7 +37,7 @@ spec:
       app: postgres-exporter
   namespaceSelector:
     matchNames:
-      - default
+      - tuition
   endpoints:
     - port: metrics
       path: /metrics

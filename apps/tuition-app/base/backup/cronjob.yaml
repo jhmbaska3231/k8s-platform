@@ -36,7 +36,7 @@ spec:
                   drop: ["ALL"]
               env:
                 - name: PGHOST
-                  value: "database-service.default.svc.cluster.local"
+                  value: "database-service"   # same-namespace Service name; listed in the TLS cert
                 - name: PGUSER
                   value: "appuser"
                 - name: PGDATABASE

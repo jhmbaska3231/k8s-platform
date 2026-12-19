@@ -20,7 +20,7 @@ spec:
           for: 1m
           labels:
             severity: critical
-            namespace: default
+            namespace: tuition
             service: backend
           annotations:
             summary: "Backend is down"
@@ -32,7 +32,7 @@ spec:
           for: 1m
           labels:
             severity: critical
-            namespace: default
+            namespace: tuition
             service: database
           annotations:
             summary: "Database is unreachable"
@@ -41,24 +41,24 @@ spec:
       rules:
         - alert: DatabaseBackupMissing
           # Nightly at 02:00 SGT: alert if the last success is over 26 hours old.
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="default", cronjob="postgres-s3-backup"} > 26 * 3600
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-s3-backup"} > 26 * 3600
           for: 15m
           labels:
             severity: warning
-            namespace: default
+            namespace: tuition
             service: backup
           annotations:
             summary: "No successful database backup in over 26 hours"
-            description: "The postgres-s3-backup CronJob last succeeded {{ $value | humanizeDuration }} ago. Check: kubectl get jobs -l app=postgres-backup"
+            description: "The postgres-s3-backup CronJob last succeeded {{ $value | humanizeDuration }} ago. Check: kubectl -n tuition get jobs -l app=postgres-backup"
         - alert: RestoreDrillMissing
           # Monthly drill: alert if the last passing drill is over 35 days old
           # (covers the CronJob being suspended, deleted or failing every month).
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="default", cronjob="postgres-restore-drill"} > 35 * 86400
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-restore-drill"} > 35 * 86400
           for: 1h
           labels:
             severity: warning
-            namespace: default
+            namespace: tuition
             service: backup
           annotations:
             summary: "No passing restore drill in over 35 days"
-            description: "The postgres-restore-drill CronJob last passed {{ $value | humanizeDuration }} ago. Run one: kubectl create job --from=cronjob/postgres-restore-drill drill-now"
+            description: "The postgres-restore-drill CronJob last passed {{ $value | humanizeDuration }} ago. Run one: kubectl -n tuition create job --from=cronjob/postgres-restore-drill drill-now"

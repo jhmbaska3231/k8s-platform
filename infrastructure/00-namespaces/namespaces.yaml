@@ -2,6 +2,7 @@
 # Pod Security Admission levels, set explicitly per namespace:
 #   privileged - components that need host access (networking, storage, node metrics)
 #   baseline   - normal workloads, blocks obviously dangerous settings
+#   restricted - hardened workloads: non-root, no privilege escalation, no capabilities
 # warn/audit at "restricted" shows what would fail under the strictest level,
 # without blocking anything.
 apiVersion: v1
@@ -42,3 +43,14 @@ metadata:
   name: monitoring
   labels:
     pod-security.kubernetes.io/enforce: privileged   # node-exporter uses host network/PID
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tuition
+  labels:
+    # Every app pod already meets "restricted", so enforce it: a pod that
+    # runs as root, escalates privileges or keeps capabilities is rejected.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
