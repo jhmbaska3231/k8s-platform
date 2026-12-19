@@ -48,3 +48,11 @@ grafana:
 
 alertmanager:
   enabled: false
+
+# RKE2's kube-proxy metrics endpoint has no authentication, and CIS guidance
+# keeps it on localhost, so do not scrape it, or alert on it being missing.
+kubeProxy:
+  enabled: false
+defaultRules:
+  rules:
+    kubeProxy: false
