@@ -40,14 +40,80 @@ grafana:
     existingSecret: grafana-admin-credentials
     userKey: admin-user
     passwordKey: admin-password
-  sidecar:
-    alerts:
-      enabled: true
-      label: grafana_alert
-      searchNamespace: monitoring
+  # Alert rules live in Prometheus (PrometheusRule files) and notifications in
+  # Alertmanager, so Grafana only displays alerts; it does not send any.
 
+# Alertmanager: the single place notifications are sent from (email via Gmail).
 alertmanager:
-  enabled: false
+  enabled: true
+  alertmanagerSpec:
+    replicas: 1
+    # Mounted at /etc/alertmanager/secrets/alertmanager-smtp/ (key: password).
+    secrets:
+      - alertmanager-smtp
+    # Keeps silences and notification state across restarts.
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: longhorn
+          resources:
+            requests:
+              storage: 1Gi
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
+  config:
+    global:
+      resolve_timeout: 5m
+      smtp_smarthost: "smtp.gmail.com:587"   # submission port with STARTTLS
+      smtp_from: "alerts@example.com"   # Gmail: must be the app password's account
+      smtp_auth_username: "alerts@example.com"
+      smtp_auth_password_file: /etc/alertmanager/secrets/alertmanager-smtp/password
+      smtp_require_tls: true
+    route:
+      receiver: email
+      group_by: ["alertname", "namespace"]
+      group_wait: 30s       # wait to batch alerts that fire together into one email
+      group_interval: 5m    # wait before emailing new alerts added to a group
+      repeat_interval: 12h  # re-send a still-firing alert every 12 hours
+      routes:
+        # Watchdog always fires (pipeline heartbeat), InfoInhibitor is internal:
+        # neither should email. A dead man's switch service can watch Watchdog later.
+        - receiver: "null"
+          matchers:
+            - alertname =~ "Watchdog|InfoInhibitor"
+    # Chart defaults: a critical alert mutes warning/info alerts of the same name
+    # and namespace, so one problem does not send several emails.
+    inhibit_rules:
+      - source_matchers:
+          - severity = critical
+        target_matchers:
+          - severity =~ warning|info
+        equal: ["namespace", "alertname"]
+      - source_matchers:
+          - severity = warning
+        target_matchers:
+          - severity = info
+        equal: ["namespace", "alertname"]
+      - source_matchers:
+          - alertname = InfoInhibitor
+        target_matchers:
+          - severity = info
+        equal: ["namespace"]
+      - target_matchers:
+          - alertname = InfoInhibitor
+    receivers:
+      - name: "null"   # quoted: an unquoted null is YAML's empty value
+      - name: email
+        email_configs:
+          - to: "alerts@example.com"
+            send_resolved: true   # also email when the problem clears
+    templates:
+      - "/etc/alertmanager/config/*.tmpl"
 
 # RKE2's kube-proxy metrics endpoint has no authentication, and CIS guidance
 # keeps it on localhost, so do not scrape it, or alert on it being missing.

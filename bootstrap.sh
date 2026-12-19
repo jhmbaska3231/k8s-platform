@@ -102,12 +102,14 @@ retry kubectl apply -f infrastructure/03-longhorn/longhorn-backup-credentials-se
 echo "--- 06: monitoring"
 # Grafana's chart expects this secret to exist before it starts.
 retry kubectl apply -f infrastructure/06-monitoring/grafana-admin-credentials-sealed.yaml
+# Alertmanager mounts its SMTP password secret at start-up.
+retry kubectl apply -f infrastructure/06-monitoring/alertmanager-smtp-sealed.yaml
 helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
   -n monitoring --create-namespace --version "${MONITORING_CHART_VERSION}" \
   -f infrastructure/06-monitoring/helm-values.yaml \
   --wait --timeout 10m
 retry kubectl apply -f infrastructure/06-monitoring/servicemonitors.yaml
-retry kubectl apply -f infrastructure/06-monitoring/alert-rules-configmap.yaml
+retry kubectl apply -f infrastructure/06-monitoring/tuition-prometheus-rules.yaml
 
 echo "--- app: tuition-app production overlay"
 retry kubectl apply -k apps/tuition-app/overlays/production

@@ -1,0 +1,52 @@
+# infrastructure/06-monitoring/tuition-prometheus-rules.yaml
+# App-specific alert rules, evaluated by Prometheus and sent by Alertmanager.
+# The chart's ~100 default rules already cover crash-looping pods, failed Jobs
+# (including the backup CronJob), full disks and volumes, and nodes not ready.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tuition-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus   # required: the chart only loads rules with its release label
+spec:
+  groups:
+    - name: tuition-critical
+      rules:
+        - alert: BackendDown
+          # No backend pod scrapeable at all. One pod of two down is covered by
+          # the default TargetDown and KubeDeploymentReplicasMismatch rules.
+          expr: sum(up{job="backend-service"}) < 1 or absent(up{job="backend-service"})
+          for: 1m
+          labels:
+            severity: critical
+            namespace: default
+            service: backend
+          annotations:
+            summary: "Backend is down"
+            description: "No backend pod has been reachable for more than 1 minute; the site's API is unavailable."
+        - alert: DatabaseDown
+          # pg_up is 0 when the exporter cannot connect; absent() covers the
+          # exporter itself being gone.
+          expr: max(pg_up{job="postgres-exporter-service"}) < 1 or absent(pg_up{job="postgres-exporter-service"})
+          for: 1m
+          labels:
+            severity: critical
+            namespace: default
+            service: database
+          annotations:
+            summary: "Database is unreachable"
+            description: "postgres-exporter cannot connect to Postgres (or is not running) for more than 1 minute."
+    - name: tuition-backups
+      rules:
+        - alert: DatabaseBackupMissing
+          # Nightly at 02:00 SGT: alert if the last success is over 26 hours old.
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="default", cronjob="postgres-s3-backup"} > 26 * 3600
+          for: 15m
+          labels:
+            severity: warning
+            namespace: default
+            service: backup
+          annotations:
+            summary: "No successful database backup in over 26 hours"
+            description: "The postgres-s3-backup CronJob last succeeded {{ $value | humanizeDuration }} ago. Check: kubectl get jobs -l app=postgres-backup"
