@@ -23,6 +23,8 @@ resources:
   - backup/cronjob.yaml
   - backup/temp-storage-pvc.yaml
   - backup/netpol.yaml
+  - backup/restore-drill-cronjob.yaml
+  - backup/restore-drill-netpol.yaml
   - middlewares.yaml
   - ingress.yaml
   - cert-manager-solver-netpol.yaml

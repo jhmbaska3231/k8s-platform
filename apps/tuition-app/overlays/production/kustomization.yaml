@@ -8,16 +8,17 @@ resources:
   - sealed-secrets/jwt-secret.yaml
   - sealed-secrets/s3-backup-credentials.yaml
   - sealed-secrets/postgres-ssl-certs.yaml
+  - sealed-secrets/smtp-credentials.yaml
 
 images:
   - name: wqlsu524/tuition-backend
     newTag: v1.0.8
   - name: wqlsu524/tuition-frontend
     newTag: v1.0.3
-  # Toolbox for the backup CronJob (built from images/postgres-backup). Keep
+  # Toolbox for the backup and restore-drill CronJobs (images/postgres-backup). Keep
   # restore-job.yaml (not processed by Kustomize) pinned to the same tag.
   - name: wqlsu524/postgres-backup
-    newTag: pg18.7-aws2.37.12-1
-  # Database server and the backend's wait-for-database init container.
+    newTag: pg18.7-aws2.37.12-2
+  # Database server, backend wait-for-database, and the drill's scratch server.
   - name: postgres
     newTag: 18.7-trixie

@@ -1,0 +1,18 @@
+# apps/tuition-app/base/backup/restore-drill-netpol.yaml
+# Adds SMTP (587) for the restore drill's report email. NetworkPolicies add up:
+# drill pods also match postgres-backup-netpol (DB, DNS, S3), and only they
+# get this extra port; the nightly backup does not.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-drill-netpol
+spec:
+  podSelector:
+    matchLabels:
+      job-type: restore-drill
+  policyTypes:
+    - Egress
+  egress:
+    - ports:   # no "to": Gmail's SMTP servers have no fixed IP range
+        - protocol: TCP
+          port: 587

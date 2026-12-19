@@ -1,0 +1,272 @@
+# apps/tuition-app/base/backup/restore-drill-cronjob.yaml
+# Monthly restore drill: proves the newest S3 backup can be restored, without
+# touching the production database, and emails the full report (pass or fail).
+#
+# The backup is restored into a throwaway Postgres server that runs inside the
+# drill pod (a native sidecar on an emptyDir), like rebuilding after losing the
+# real server. Production is only read: its schema and row counts are compared.
+#
+# Runs on the 1st of each month at 03:00 SGT, an hour after that night's backup.
+# Run one now:  kubectl create job --from=cronjob/postgres-restore-drill drill-now
+# Read it:      kubectl logs job/drill-now -c restore-drill
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-restore-drill
+spec:
+  schedule: "0 3 1 * *"
+  timeZone: "Asia/Singapore"
+  concurrencyPolicy: Forbid
+  # Keep the last 3 drills (pods and logs) for inspection; older ones are deleted.
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0              # a failed drill is a finding, not something to retry
+      activeDeadlineSeconds: 1800  # give up after 30 minutes
+      template:
+        metadata:
+          labels:
+            app: postgres-backup   # reuses the backup netpol: S3, DNS and read access to the DB
+            job-type: restore-drill   # restore-drill-netpol adds SMTP for the report email
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # Native sidecar (restartPolicy: Always): starts first, must pass its
+            # startupProbe before the drill starts, and is stopped automatically
+            # when the drill container finishes.
+            - name: scratch-postgres
+              image: postgres   # tag set by the overlay
+              restartPolicy: Always
+              # Listen on localhost only: nothing outside this pod can connect,
+              # which is what makes "trust" (no password) safe here.
+              args: ["-c", "listen_addresses=127.0.0.1"]
+              env:
+                - name: POSTGRES_USER
+                  value: "appuser"         # same owner as production, so ownership restores as-is
+                - name: POSTGRES_DB
+                  value: "restore_drill"   # deliberately NOT the production name
+                - name: POSTGRES_HOST_AUTH_METHOD
+                  value: "trust"
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              startupProbe:
+                exec:
+                  command: ["pg_isready", "-h", "127.0.0.1", "-U", "appuser", "-d", "restore_drill"]
+                periodSeconds: 2
+                failureThreshold: 60
+              volumeMounts:
+                - name: scratch-data
+                  mountPath: /var/lib/postgresql
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+          containers:
+            - name: restore-drill
+              image: wqlsu524/postgres-backup   # tag set by the overlay
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: BACKUP_FILE_NAME
+                  value: ""   # empty = newest nightly backup
+                # Default connection = PRODUCTION, read-only use (schema dump + counts).
+                - name: PGHOST
+                  value: "database-service.default.svc.cluster.local"
+                - name: PGUSER
+                  value: "appuser"
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: db-credentials
+                      key: password
+                - name: PGSSLMODE
+                  value: "verify-full"
+                - name: PGSSLROOTCERT
+                  value: "/etc/postgres-ca/server.crt"
+                - name: HOME
+                  value: "/tmp"
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: access-key
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: secret-key
+                - name: AWS_DEFAULT_REGION
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: region
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: endpoint
+                - name: S3_BUCKET
+                  valueFrom:
+                    secretKeyRef:
+                      name: s3-backup-credentials
+                      key: bucket
+                - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                  value: "when_required"
+                - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                  value: "when_required"
+                # Report email (Gmail SMTP, its own app password)
+                - name: SMTP_URL
+                  value: "smtp://smtp.gmail.com:587"
+                - name: SMTP_USER
+                  value: "alerts@example.com"
+                - name: SMTP_PASS
+                  valueFrom:
+                    secretKeyRef:
+                      name: smtp-credentials
+                      key: password
+                - name: MAIL_TO
+                  value: "alerts@example.com"
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  # The drill runs in a function whose output is copied to a report
+                  # file, so the report can be emailed whether the drill passes or fails.
+                  run_drill() {
+                    set -euo pipefail
+                    PROD_DB="tuition_center_production"
+                    DRILL_DB="restore_drill"
+                    # Every scratch-server command goes through this, so it can never
+                    # reach production by accident.
+                    scratch() { PGHOST=127.0.0.1 PGSSLMODE=disable PGPASSWORD= "$@"; }
+                    START=$SECONDS
+                    echo "=== Restore drill started at $(date -u) ==="
+                    pg_isready -t 30 >/dev/null
+                    echo "production:     $(psql -d "$PROD_DB" -tA -c 'SHOW server_version')"
+                    echo "scratch server: $(scratch psql -d "$DRILL_DB" -tA -c 'SHOW server_version')"
+
+                    # 1. Pick the backup: the newest nightly unless one is named
+                    if [ -z "${BACKUP_FILE_NAME}" ]; then
+                      BACKUP_FILE_NAME=$(aws s3 ls "s3://${S3_BUCKET}/postgres-backups/" --endpoint-url "${S3_ENDPOINT}" \
+                        | awk '{print $4}' | grep -E '^backup_[0-9]{8}_[0-9]{6}\.dump$' | sort | tail -1 || true)
+                    fi
+                    [ -n "${BACKUP_FILE_NAME}" ] || { echo "FAIL: no backups found in S3"; exit 1; }
+                    TS=${BACKUP_FILE_NAME#backup_}; TS=${TS%.dump}
+                    AGE=$(( $(date -u +%s) - $(date -u -d "${TS:0:8} ${TS:9:2}:${TS:11:2}:${TS:13:2}" +%s) ))
+                    echo "backup:         ${BACKUP_FILE_NAME} (taken $((AGE / 3600))h $((AGE % 3600 / 60))m ago)"
+
+                    # 2. Download it and check the archive is readable
+                    aws s3 cp "s3://${S3_BUCKET}/postgres-backups/${BACKUP_FILE_NAME}" /work/drill.dump \
+                      --endpoint-url "${S3_ENDPOINT}" --only-show-errors
+                    pg_restore --list /work/drill.dump > /work/toc.txt
+                    echo "archive OK:     $(du -h /work/drill.dump | cut -f1), $(grep -c ' TABLE public ' /work/toc.txt || true) tables"
+
+                    # 3. Restore into the scratch server; any error fails the drill
+                    T0=$SECONDS
+                    scratch pg_restore --dbname="$DRILL_DB" --exit-on-error /work/drill.dump
+                    RESTORE_SECS=$((SECONDS - T0))
+                    echo "restore OK:     ${RESTORE_SECS}s"
+
+                    # 4. The schema must match production exactly. Comments, blank
+                    #    lines and pg_dump's per-run \restrict keys are ignored.
+                    clean() { grep -vE '^(--|\\restrict|\\unrestrict|$)'; }
+                    pg_dump --schema-only "$PROD_DB" | clean > /work/prod-schema.sql
+                    scratch pg_dump --schema-only "$DRILL_DB" | clean > /work/drill-schema.sql
+                    if diff -q /work/prod-schema.sql /work/drill-schema.sql >/dev/null; then
+                      echo "schema:         identical to production ($(grep -c '^CREATE' /work/prod-schema.sql) CREATE statements)"
+                    else
+                      echo "FAIL: restored schema differs from production:"
+                      diff /work/prod-schema.sql /work/drill-schema.sql | head -40
+                      exit 1
+                    fi
+
+                    # 5. Row counts side by side (production can legitimately have
+                    #    more rows: anything written after the backup was taken)
+                    echo
+                    printf '%-32s %12s %12s\n' "TABLE" "PRODUCTION" "RESTORED"
+                    DIFFS=0
+                    for t in $(scratch psql -d "$DRILL_DB" -tA -c "SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"); do
+                      P=$(psql -d "$PROD_DB" -tA -c "SELECT count(*) FROM public.${t}")
+                      R=$(scratch psql -d "$DRILL_DB" -tA -c "SELECT count(*) FROM public.${t}")
+                      NOTE=""
+                      if [ "$P" != "$R" ]; then NOTE="  <- differs (written since the backup?)"; DIFFS=$((DIFFS + 1)); fi
+                      printf '%-32s %12s %12s%s\n' "$t" "$P" "$R" "$NOTE"
+                    done
+
+                    echo
+                    echo "=== RESTORE DRILL PASSED ==="
+                    echo "backup:            ${BACKUP_FILE_NAME}"
+                    echo "data age (RPO):    $((AGE / 3600))h $((AGE % 3600 / 60))m of changes would be lost if restored now"
+                    echo "restore time:      ${RESTORE_SECS}s (whole drill $((SECONDS - START))s)"
+                    echo "row differences:   ${DIFFS} table(s)"
+                  }
+
+                  # Run the drill, showing its output in the pod log and saving it.
+                  run_drill 2>&1 | tee /work/report.txt
+                  RC=${PIPESTATUS[0]}
+                  if [ "$RC" -eq 0 ]; then RESULT="PASSED"; else RESULT="FAILED (exit code ${RC})"; fi
+                  echo; echo "=== Result: ${RESULT} ==="
+
+                  # Email the report. The password goes in a netrc file (mode 600),
+                  # not on curl's command line, where other processes could read it.
+                  umask 077
+                  printf 'machine smtp.gmail.com login %s password %s\n' "$SMTP_USER" "$SMTP_PASS" > /tmp/netrc
+                  {
+                    printf 'From: Tuition cluster <%s>\n' "$SMTP_USER"
+                    printf 'To: %s\n' "$MAIL_TO"
+                    printf 'Subject: [tuition] Monthly restore drill %s\n' "$RESULT"
+                    printf 'Date: %s\n\n' "$(date -R)"
+                    cat /work/report.txt
+                  } > /tmp/mail.txt
+                  if curl --silent --show-error --ssl-reqd --netrc-file /tmp/netrc \
+                       --url "$SMTP_URL" --mail-from "$SMTP_USER" --mail-rcpt "$MAIL_TO" \
+                       --upload-file /tmp/mail.txt; then
+                    echo "report emailed to ${MAIL_TO}"
+                  else
+                    echo "WARNING: could not email the report (the Job result still reflects the drill)"
+                  fi
+                  rm -f /tmp/netrc /tmp/mail.txt
+
+                  # The Job's own success/failure follows the drill, not the email.
+                  exit "$RC"
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: postgres-ca
+                  mountPath: /etc/postgres-ca
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+          volumes:
+            - name: scratch-data
+              emptyDir:
+                sizeLimit: 2Gi
+            - name: work
+              emptyDir:
+                sizeLimit: 2Gi
+            - name: postgres-ca
+              secret:
+                secretName: postgres-ssl-certs
+                items:
+                  - key: server.crt
+                    path: server.crt
