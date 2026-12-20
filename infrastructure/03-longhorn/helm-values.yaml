@@ -5,6 +5,15 @@ defaultBackupStore:
   backupTargetCredentialSecret: "longhorn-backup-credentials"
   pollInterval: "300"
 
+defaultSettings:
+  # Single-replica volumes (CNPG instances, Prometheus, Alertmanager) always
+  # hold the "last healthy replica" on their node, so the default policy
+  # (block-if-contains-last-replica) blocks every drain of that node.
+  # This allows the drain once that replica has stopped: the pod using the
+  # volume has been evicted and the volume detached, so the data on disk is
+  # consistent and is reused when the node comes back.
+  nodeDrainPolicy: allow-if-replica-is-stopped
+
 persistence:
   defaultClass: true
   defaultClassReplicaCount: 3
