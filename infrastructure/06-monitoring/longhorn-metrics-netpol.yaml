@@ -1,0 +1,28 @@
+# infrastructure/06-monitoring/longhorn-metrics-netpol.yaml
+# The Longhorn chart ships NetworkPolicies, and its "longhorn-manager" policy
+# only admits Longhorn's own components, so Prometheus's scrapes time out.
+# NetworkPolicies add up: this one additionally lets Prometheus (and nothing
+# else) reach the metrics port. It lives in longhorn-system because a policy
+# controls traffic INTO the pods it selects.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+  namespace: longhorn-system
+spec:
+  podSelector:
+    matchLabels:
+      app: longhorn-manager
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9500

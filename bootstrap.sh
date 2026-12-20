@@ -109,6 +109,7 @@ helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
   -f infrastructure/06-monitoring/helm-values.yaml \
   --wait --timeout 10m
 retry kubectl apply -f infrastructure/06-monitoring/servicemonitors.yaml
+retry kubectl apply -f infrastructure/06-monitoring/longhorn-metrics-netpol.yaml
 retry kubectl apply -f infrastructure/06-monitoring/tuition-prometheus-rules.yaml
 retry kubectl apply -f infrastructure/06-monitoring/storage-prometheus-rules.yaml
 
