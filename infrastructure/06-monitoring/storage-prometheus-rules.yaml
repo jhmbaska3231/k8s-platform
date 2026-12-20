@@ -1,0 +1,65 @@
+# infrastructure/06-monitoring/storage-prometheus-rules.yaml
+# Storage alerts: warn while there is still time to act, before Longhorn
+# refuses to place new volumes (as happened during the namespace move).
+# Node-level "disk almost full" alerts already come with kube-prometheus-stack;
+# these cover what is specific to Longhorn and to reclaimPolicy: Retain.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: storage-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus   # required: the chart only loads rules with its release label
+spec:
+  groups:
+    - name: longhorn-storage
+      rules:
+        - alert: LonghornDiskFillingUp
+          # Longhorn stops placing replicas on a disk with less than 25% free
+          # (storage-minimal-available-percentage), so warn at 30% free.
+          expr: longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes > 0.70
+          for: 15m
+          labels:
+            severity: warning
+            namespace: longhorn-system
+          annotations:
+            summary: "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full"
+            description: "Longhorn stops scheduling replicas onto a disk below 25% free. Free space or add storage before new volumes fail to attach."
+        - alert: LonghornVolumeDegraded
+          # Fewer healthy replicas than configured: still serving data, but
+          # with less redundancy. Normal briefly while a replica rebuilds.
+          expr: longhorn_volume_robustness{state="degraded"} == 1
+          for: 30m
+          labels:
+            severity: warning
+            namespace: longhorn-system
+          annotations:
+            summary: "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is degraded"
+            description: "A replica has been missing or rebuilding for 30 minutes. Check: kubectl -n longhorn-system get volumes.longhorn.io {{ $labels.volume }}"
+        - alert: LonghornVolumeFaulted
+          # No healthy replica left: the data cannot be served.
+          expr: longhorn_volume_robustness{state="faulted"} == 1
+          for: 5m
+          labels:
+            severity: critical
+            namespace: longhorn-system
+          annotations:
+            summary: "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is faulted"
+            description: "No healthy replica: the workload using this volume cannot read or write it."
+    - name: retained-volumes
+      rules:
+        - alert: PersistentVolumeReleased
+          # reclaimPolicy: Retain keeps a volume's data (and its Longhorn
+          # replicas) after its PVC is deleted. Orphans like this filled the
+          # disks during the namespace move. Clean up once the data is not needed.
+          expr: kube_persistentvolume_status_phase{phase="Released"} == 1
+          for: 1h
+          labels:
+            severity: warning
+            namespace: longhorn-system
+          annotations:
+            summary: "PersistentVolume {{ $labels.persistentvolume }} has been Released (orphaned) for over 1 hour"
+            description: >-
+              Its PVC is gone but its data still uses Longhorn space. If the data is not needed:
+              kubectl delete pv {{ $labels.persistentvolume }} &&
+              kubectl -n longhorn-system delete volumes.longhorn.io {{ $labels.persistentvolume }}

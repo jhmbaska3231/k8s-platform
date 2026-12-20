@@ -110,6 +110,7 @@ helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
   --wait --timeout 10m
 retry kubectl apply -f infrastructure/06-monitoring/servicemonitors.yaml
 retry kubectl apply -f infrastructure/06-monitoring/tuition-prometheus-rules.yaml
+retry kubectl apply -f infrastructure/06-monitoring/storage-prometheus-rules.yaml
 
 echo "--- app: tuition-app production overlay"
 retry kubectl apply -k apps/tuition-app/overlays/production
