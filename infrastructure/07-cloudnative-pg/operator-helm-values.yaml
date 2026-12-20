@@ -3,6 +3,25 @@
 # chart's appVersion pins the operator image (chart 0.30.0 = operator 1.31.0).
 # Postgres clusters themselves are defined with the app (Cluster resources);
 # the operator only watches and manages them.
+
+# The operator is what performs a database failover, so it must survive the
+# loss of any single node. Two replicas on different nodes: the chart runs
+# the operator with --leader-elect, so one replica is active and the other
+# takes over within about 15 seconds if the active one's node dies.
+replicaCount: 2
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: cloudnative-pg
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  # A broken replica must never block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+
 resources:
   requests:
     cpu: 50m

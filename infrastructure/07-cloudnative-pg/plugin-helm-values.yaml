@@ -3,6 +3,19 @@
 # Must run in the operator's namespace. Its TLS certificates (operator <-> plugin)
 # are issued by cert-manager. The chart version is pinned in bootstrap.sh
 # (chart 0.9.0 = plugin v0.16.0, which needs operator 1.30 or newer).
+
+# The operator calls the plugin while reconciling clusters with backups, so
+# the plugin gets the same treatment: two replicas (supported since v0.16.0,
+# with --leader-elect) on different nodes.
+replicaCount: 2
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: plugin-barman-cloud
+
 resources:
   requests:
     cpu: 10m
