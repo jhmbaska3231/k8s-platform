@@ -1,0 +1,11 @@
+# infrastructure/07-cloudnative-pg/plugin-helm-values.yaml
+# Barman Cloud plugin: WAL archiving and base backups to S3 for CloudNativePG.
+# Must run in the operator's namespace. Its TLS certificates (operator <-> plugin)
+# are issued by cert-manager. The chart version is pinned in bootstrap.sh
+# (chart 0.9.0 = plugin v0.16.0, which needs operator 1.30 or newer).
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

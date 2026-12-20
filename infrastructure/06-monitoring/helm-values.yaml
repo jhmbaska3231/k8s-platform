@@ -6,7 +6,9 @@ prometheus:
     storageSpec:
       volumeClaimTemplate:
         spec:
-          storageClassName: longhorn
+          # Metrics history is rebuildable, so one Longhorn replica is enough
+          # (Longhorn's daily backup job still copies it to S3).
+          storageClassName: longhorn-single-replica
           resources:
             requests:
               storage: 5Gi
@@ -21,6 +23,8 @@ prometheus:
 grafana:
   persistence:
     enabled: true
+    # Stays on the 3-replica class: a PVC's storage class cannot change after
+    # creation, so switching here would make the Helm upgrade fail.
     storageClassName: longhorn
     size: 1Gi
   resources:
@@ -55,7 +59,8 @@ alertmanager:
     storage:
       volumeClaimTemplate:
         spec:
-          storageClassName: longhorn
+          # Silences and notification state are rebuildable: one replica.
+          storageClassName: longhorn-single-replica
           resources:
             requests:
               storage: 1Gi

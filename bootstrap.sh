@@ -15,9 +15,12 @@ LONGHORN_CHART_VERSION="1.13.0"        # re-check defaultBackupStore keys if the
 CERTMANAGER_CHART_VERSION="v1.21.3"    # jetstack versions start with "v"
 SEALEDSECRETS_CHART_VERSION="2.22.0"   # kubeseal on the host must match its appVersion
 MONITORING_CHART_VERSION="96.2.1"
+CNPG_CHART_VERSION="0.30.0"            # appVersion = operator 1.31.0 (supports K8s 1.35-1.37)
+BARMAN_PLUGIN_CHART_VERSION="0.9.0"    # appVersion = plugin v0.16.0 (needs operator >= 1.30 + cert-manager)
 
 for v in METALLB_CHART_VERSION TRAEFIK_CHART_VERSION LONGHORN_CHART_VERSION \
-         CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION; do
+         CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION \
+         CNPG_CHART_VERSION BARMAN_PLUGIN_CHART_VERSION; do
   [[ -n "${!v}" ]] || { echo "ERROR: ${v} is not set" >&2; exit 1; }
 done
 
@@ -50,6 +53,7 @@ helm repo add longhorn https://charts.longhorn.io --force-update
 helm repo add jetstack https://charts.jetstack.io --force-update
 helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets --force-update
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update
 helm repo update
 
 echo "--- 00: namespaces and labels"
@@ -112,6 +116,18 @@ retry kubectl apply -f infrastructure/06-monitoring/servicemonitors.yaml
 retry kubectl apply -f infrastructure/06-monitoring/longhorn-metrics-netpol.yaml
 retry kubectl apply -f infrastructure/06-monitoring/tuition-prometheus-rules.yaml
 retry kubectl apply -f infrastructure/06-monitoring/storage-prometheus-rules.yaml
+
+echo "--- 07: CloudNativePG operator + Barman Cloud plugin"
+# Installed after cert-manager (the plugin's certificates) and monitoring
+# (PodMonitor CRD), and before the app, whose Cluster resources need the CRDs.
+helm upgrade --install cnpg cnpg/cloudnative-pg \
+  -n cnpg-system --create-namespace --version "${CNPG_CHART_VERSION}" \
+  -f infrastructure/07-cloudnative-pg/operator-helm-values.yaml \
+  --wait --timeout 5m
+helm upgrade --install plugin-barman-cloud cnpg/plugin-barman-cloud \
+  -n cnpg-system --version "${BARMAN_PLUGIN_CHART_VERSION}" \
+  -f infrastructure/07-cloudnative-pg/plugin-helm-values.yaml \
+  --wait --timeout 5m
 
 echo "--- app: tuition-app production overlay"
 retry kubectl apply -k apps/tuition-app/overlays/production

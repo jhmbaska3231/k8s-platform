@@ -1,5 +1,5 @@
 # infrastructure/03-longhorn/storageclasses.yaml
-# Only the extra class lives here. The default "longhorn" class (3 replicas)
+# Only the extra classes live here. The default "longhorn" class (3 replicas)
 # is created by the Longhorn Helm chart; defining it here too would conflict.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -13,3 +13,30 @@ parameters:
   numberOfReplicas: "1"
   staleReplicaTimeout: "2880"
   fsType: "ext4"
+---
+# For CloudNativePG instances. Postgres replicates the data itself (one copy
+# per instance), so Longhorn keeps a single replica on the node that runs
+# the instance:
+#   strict-local          - the replica must sit on the pod's node (fast, local disk)
+#   WaitForFirstConsumer  - the volume is created only after the pod is placed,
+#                           so each instance's copy lands on that instance's node
+#   replicaAutoBalance    - never add or move replicas behind CNPG's back
+#   recurringJobSelector  - joins an empty group, which keeps these volumes out
+#                           of the "default" snapshot/backup jobs (Barman Cloud
+#                           already backs them up to S3)
+#   Delete                - CNPG creates and removes instance volumes itself
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-cnpg
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  numberOfReplicas: "1"
+  dataLocality: "strict-local"
+  replicaAutoBalance: "disabled"
+  staleReplicaTimeout: "2880"
+  fsType: "ext4"
+  recurringJobSelector: '[{"name":"no-recurring-jobs","isGroup":true}]'
