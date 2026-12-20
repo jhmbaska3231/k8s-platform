@@ -1,0 +1,90 @@
+# apps/tuition-app/base/cnpg/netpol.yaml
+# Paths every CloudNativePG pod in this namespace needs (instances, and the
+# short-lived initdb/join/recovery job pods), on top of default-deny-all.
+# Selecting on the cnpg.io/cluster label covers all of them, for any Cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cnpg-netpol
+spec:
+  podSelector:
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: Exists
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Operator: instance status/control API (8000) and Postgres (5432).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cnpg-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 5432
+    # Instances of the same namespace: streaming replication, pg_basebackup
+    # for new replicas, pg_rewind after a failover.
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: cnpg.io/cluster
+                operator: Exists
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+  egress:
+    - to:
+        - podSelector:
+            matchExpressions:
+              - key: cnpg.io/cluster
+                operator: Exists
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    # Kubernetes API: the instance manager reads its Cluster and reports status.
+    # Canal applies policy after the Service address is translated, so the
+    # real endpoint (k8s-master:6443) is what gets matched; the Service
+    # address is listed too in case that translation order ever changes.
+    - to:
+        - ipBlock:
+            cidr: 192.168.100.10/32
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # S3 (WAL archiving, base backups, recovery). No "to": any destination.
+    - ports:
+        - protocol: TCP
+          port: 443
+    # TEMPORARY (remove in Phase 6): CNPG's import reads from the old database.
+    - to:
+        - podSelector:
+            matchLabels:
+              app: database
+      ports:
+        - protocol: TCP
+          port: 5432

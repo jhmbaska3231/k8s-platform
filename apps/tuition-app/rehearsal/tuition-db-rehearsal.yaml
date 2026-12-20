@@ -1,0 +1,77 @@
+# apps/tuition-app/rehearsal/tuition-db-rehearsal.yaml
+# THROWAWAY rehearsal cluster (Phase 3). Not part of any Kustomization:
+# applied by hand, tested, then deleted. It copies the live database with
+# CNPG's import (pg_dump/pg_restore, read-only on the source) and archives to
+# s3://tuition-cnpg-backups/tuition-db-rehearsal/.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: tuition-db-rehearsal
+  namespace: tuition
+spec:
+  instances: 2
+  # Rolling tag for the 18.7 minor. "standard" includes all locales
+  # (en_US.UTF-8 below) and works with the Barman Cloud plugin. Production
+  # pins the exact digest seen here.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+
+  postgresql:
+    # One standby confirms every commit; if no standby is healthy, writes
+    # continue rather than stall ("preferred" = self-healing mode).
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+
+  bootstrap:
+    initdb:
+      database: tuition_center_production
+      owner: appuser
+      dataChecksums: true
+      encoding: UTF8
+      localeCollate: en_US.UTF-8   # same sort order as the old database
+      localeCType: en_US.UTF-8
+      import:
+        type: microservice
+        databases:
+          - tuition_center_production
+        source:
+          externalCluster: legacy-db
+
+  externalClusters:
+    - name: legacy-db
+      connectionParameters:
+        host: database-service
+        user: appuser
+        dbname: tuition_center_production
+        sslmode: verify-full
+      password:
+        name: db-credentials
+        key: password
+      sslRootCert:
+        name: postgres-ssl-certs
+        key: server.crt
+
+  storage:
+    storageClass: longhorn-cnpg
+    size: 5Gi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  affinity:
+    nodeSelector:
+      node-role.kubernetes.io/worker: "worker"
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required        # never two instances on one node
+    topologyKey: kubernetes.io/hostname
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: tuition-cnpg-store

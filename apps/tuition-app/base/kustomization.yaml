@@ -30,6 +30,8 @@ resources:
   - middlewares.yaml
   - ingress.yaml
   - cert-manager-solver-netpol.yaml
+  - cnpg/objectstore.yaml
+  - cnpg/netpol.yaml
 
 labels:
   - pairs:

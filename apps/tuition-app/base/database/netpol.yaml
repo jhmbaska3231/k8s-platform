@@ -21,6 +21,12 @@ spec:
         - podSelector:
             matchLabels:
               app: postgres-backup   # backup CronJob and restore Job
+        # TEMPORARY (remove in Phase 6): CloudNativePG's import job reads
+        # the data from this database with pg_dump.
+        - podSelector:
+            matchExpressions:
+              - key: cnpg.io/cluster
+                operator: Exists
       ports:
         - protocol: TCP
           port: 5432
