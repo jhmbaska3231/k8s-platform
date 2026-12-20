@@ -13,10 +13,12 @@ resources:
   - backend/service.yaml
   - backend/hpa.yaml
   - backend/netpol.yaml
+  - backend/pdb.yaml
   - frontend/deployment.yaml
   - frontend/service.yaml
   - frontend/hpa.yaml
   - frontend/netpol.yaml
+  - frontend/pdb.yaml
   - postgres-exporter/deployment.yaml
   - postgres-exporter/service.yaml
   - postgres-exporter/netpol.yaml

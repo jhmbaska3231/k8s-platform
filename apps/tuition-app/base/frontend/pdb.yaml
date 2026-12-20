@@ -1,0 +1,16 @@
+# apps/tuition-app/base/frontend/pdb.yaml
+# Voluntary disruptions (kubectl drain, RKE2 upgrades) may evict at most one
+# frontend pod at a time: the next eviction waits until a replacement is Ready.
+# maxUnavailable (not minAvailable) keeps working when the HPA scales to 3.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+spec:
+  maxUnavailable: 1
+  # A pod that is already broken (not Ready) may always be evicted, so one
+  # crash-looping pod can never block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app: frontend
