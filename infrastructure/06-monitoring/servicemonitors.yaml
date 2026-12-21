@@ -1,9 +1,9 @@
 # infrastructure/06-monitoring/servicemonitors.yaml
 # The "release: prometheus" label is required: kube-prometheus-stack only
-# picks up ServiceMonitors carrying its Helm release label by default.
-# Prometheus names each scrape job after the Service, giving
-# job="backend-service" and job="postgres-exporter-service", the exact
-# names the alert rules in tuition-prometheus-rules.yaml query.
+# picks up ServiceMonitors and PodMonitors carrying its Helm release label.
+# Prometheus names each ServiceMonitor scrape job after the Service, giving
+# job="backend-service", the name the alert rules in
+# tuition-prometheus-rules.yaml query.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -24,23 +24,27 @@ spec:
       interval: 30s
       scrapeTimeout: 10s
 ---
+# CloudNativePG instances: each pod's instance manager serves Postgres metrics
+# (cnpg_*) and the Barman Cloud plugin's backup metrics on its "metrics" port
+# (9187). A PodMonitor rather than a ServiceMonitor: every instance must be
+# scraped, not whichever one a Service picks. Replaces postgres-exporter.
 apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
+kind: PodMonitor
 metadata:
-  name: postgres-exporter-monitoring
+  name: tuition-db
   namespace: monitoring
   labels:
     release: prometheus
 spec:
   selector:
     matchLabels:
-      app: postgres-exporter
+      cnpg.io/cluster: tuition-db
+      cnpg.io/podRole: instance
   namespaceSelector:
     matchNames:
       - tuition
-  endpoints:
+  podMetricsEndpoints:
     - port: metrics
-      path: /metrics
       interval: 30s
       scrapeTimeout: 10s
 ---

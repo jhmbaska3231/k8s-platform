@@ -35,23 +35,27 @@ spec:
                 capabilities:
                   drop: ["ALL"]
               env:
+                # Any CNPG instance (usually the standby); listed in CNPG's server certificate.
                 - name: PGHOST
-                  value: "database-service"   # same-namespace Service name; listed in the TLS cert
+                  value: "tuition-db-r"
                 - name: PGUSER
-                  value: "appuser"
+                  valueFrom:
+                    secretKeyRef:
+                      name: tuition-db-app
+                      key: username
                 - name: PGDATABASE
                   value: "tuition_center_production"
                 - name: PGPASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: db-credentials
+                      name: tuition-db-app
                       key: password
                 # Same check as the backend: encrypted AND the server must prove
-                # it is database-service, using the cert from postgres-ssl-certs.
+                # it is tuition-db-r, using CNPG's CA from the tuition-db-ca Secret.
                 - name: PGSSLMODE
                   value: "verify-full"
                 - name: PGSSLROOTCERT
-                  value: "/etc/postgres-ca/server.crt"
+                  value: "/etc/postgres-ca/ca.crt"
                 - name: HOME
                   value: "/tmp"   # the AWS CLI may write cache files under $HOME
                 - name: AWS_ACCESS_KEY_ID
@@ -126,7 +130,7 @@ spec:
                 claimName: backup-temp-storage-pvc
             - name: postgres-ca
               secret:
-                secretName: postgres-ssl-certs
+                secretName: tuition-db-ca
                 items:
-                  - key: server.crt
-                    path: server.crt
+                  - key: ca.crt
+                    path: ca.crt

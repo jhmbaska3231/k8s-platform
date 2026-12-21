@@ -19,9 +19,6 @@ resources:
   - frontend/hpa.yaml
   - frontend/netpol.yaml
   - frontend/pdb.yaml
-  - postgres-exporter/deployment.yaml
-  - postgres-exporter/service.yaml
-  - postgres-exporter/netpol.yaml
   - backup/cronjob.yaml
   - backup/temp-storage-pvc.yaml
   - backup/netpol.yaml
@@ -32,6 +29,8 @@ resources:
   - cert-manager-solver-netpol.yaml
   - cnpg/objectstore.yaml
   - cnpg/netpol.yaml
+  - cnpg/cluster.yaml
+  - cnpg/scheduled-backup.yaml
 
 labels:
   - pairs:

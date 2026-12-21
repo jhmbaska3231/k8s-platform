@@ -1,0 +1,19 @@
+# apps/tuition-app/base/cnpg/scheduled-backup.yaml
+# Daily base backup to S3 (tuition-cnpg-store). Together with the continuously
+# archived WAL, it allows restoring to any moment in the 14-day window.
+# CNPG takes it from the standby by default, so the primary is not loaded.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: tuition-db-daily
+spec:
+  # Six fields (seconds first), evaluated in UTC: 17:00 UTC = 01:00 SGT,
+  # an hour before the nightly pg_dump.
+  schedule: "0 0 17 * * *"
+  immediate: true              # also take one as soon as this is created
+  backupOwnerReference: self   # Backup objects are cleaned up with this resource
+  cluster:
+    name: tuition-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

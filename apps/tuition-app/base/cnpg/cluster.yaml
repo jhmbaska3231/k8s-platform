@@ -1,0 +1,85 @@
+# apps/tuition-app/base/cnpg/cluster.yaml
+# Production PostgreSQL, managed by CloudNativePG: a primary plus one
+# synchronous standby on different workers, WAL archived continuously to S3.
+# Clients connect through the Services CNPG creates:
+#   tuition-db-rw  always the primary (the backend, the drill's comparison)
+#   tuition-db-r   any instance (the nightly pg_dump)
+# CNPG also generates the app user's password (Secret tuition-db-app) and the
+# CA that signs the server certificate (Secret tuition-db-ca, key ca.crt).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: tuition-db
+spec:
+  instances: 2
+  # 18.7 "standard" variant (all locales), pinned to the exact image tested in
+  # the rehearsal. To update: test the new digest first, then change it here.
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie@sha256:4c7059a6c3e560e40347075e8a929c6a62aa3ca87daa0b7d53129f90212de6d5
+  # For updates (image, configuration): restart the standby first, then switch
+  # the primary role over to it, instead of restarting the primary in place.
+  primaryUpdateMethod: switchover
+
+  postgresql:
+    # One standby confirms every commit; if no standby is healthy, writes
+    # continue rather than stall ("preferred" = self-healing mode).
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: preferred
+
+  # One-time creation: initdb, then CNPG's import copies the data from the old
+  # StatefulSet database (pg_dump/pg_restore, read-only on the source). After
+  # the cluster exists, this section is no longer used.
+  bootstrap:
+    initdb:
+      database: tuition_center_production
+      owner: appuser
+      dataChecksums: true
+      encoding: UTF8
+      localeCollate: en_US.UTF-8   # same sort order as the old database
+      localeCType: en_US.UTF-8
+      import:
+        type: microservice
+        databases:
+          - tuition_center_production
+        source:
+          externalCluster: legacy-db
+
+  externalClusters:
+    - name: legacy-db
+      connectionParameters:
+        host: database-service
+        user: appuser
+        dbname: tuition_center_production
+        sslmode: verify-full
+      password:
+        name: db-credentials
+        key: password
+      sslRootCert:
+        name: postgres-ssl-certs
+        key: server.crt
+
+  storage:
+    storageClass: longhorn-cnpg   # 1 Longhorn replica, on the instance's own node
+    size: 10Gi
+
+  # No CPU limit on purpose: on 2-vCPU nodes a limit would throttle Postgres.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+  affinity:
+    nodeSelector:
+      node-role.kubernetes.io/worker: "worker"
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required        # never two instances on one node
+    topologyKey: kubernetes.io/hostname
+
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: tuition-cnpg-store

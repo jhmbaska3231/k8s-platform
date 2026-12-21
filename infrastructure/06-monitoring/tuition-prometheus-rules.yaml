@@ -25,20 +25,70 @@ spec:
           annotations:
             summary: "Backend is down"
             description: "No backend pod has been reachable for more than 1 minute; the site's API is unavailable."
-        - alert: DatabaseDown
-          # pg_up is 0 when the exporter cannot connect; absent() covers the
-          # exporter itself being gone.
-          expr: max(pg_up{job="postgres-exporter-service"}) < 1 or absent(pg_up{job="postgres-exporter-service"})
-          for: 1m
+        - alert: DatabasePrimaryMissing
+          # No instance reports itself as primary (in_recovery = 0), so nothing
+          # can accept writes. 2m covers a normal failover (about 1 minute after
+          # a node crash, seconds otherwise) without alerting on it.
+          expr: absent(cnpg_pg_replication_in_recovery{namespace="tuition", pod=~"tuition-db-[0-9]+"} == 0)
+          for: 2m
           labels:
             severity: critical
             namespace: tuition
             service: database
           annotations:
-            summary: "Database is unreachable"
-            description: "postgres-exporter cannot connect to Postgres (or is not running) for more than 1 minute."
+            summary: "Database has no primary"
+            description: "No tuition-db instance has been primary for more than 2 minutes; the site cannot save data. Check: kubectl -n tuition get cluster tuition-db"
+    - name: tuition-database
+      rules:
+        - alert: DatabaseHADegraded
+          # Fewer than 2 healthy instances: still working, but a second failure
+          # would cause an outage. 10m rides out drains and node reboots.
+          expr: (count(cnpg_collector_up{namespace="tuition", pod=~"tuition-db-[0-9]+"} == 1) or vector(0)) < 2
+          for: 10m
+          labels:
+            severity: warning
+            namespace: tuition
+            service: database
+          annotations:
+            summary: "Database is running without a standby"
+            description: "Only {{ $value }} healthy tuition-db instance(s) for 10 minutes. Check: kubectl -n tuition get pods -l cnpg.io/cluster=tuition-db -o wide"
+        - alert: DatabaseReplicationLagHigh
+          expr: max(cnpg_pg_replication_lag{namespace="tuition", pod=~"tuition-db-[0-9]+"}) > 60
+          for: 5m
+          labels:
+            severity: warning
+            namespace: tuition
+            service: database
+          annotations:
+            summary: "Database standby is falling behind"
+            description: "The standby is {{ $value | humanizeDuration }} behind the primary."
+        - alert: DatabaseWALArchivingFailing
+          # The primary's last archiving failure is newer than its last success:
+          # WAL is not reaching S3, so point-in-time recovery stops advancing and
+          # WAL piles up on the primary's disk.
+          expr: max(cnpg_pg_stat_archiver_last_failed_time{namespace="tuition", pod=~"tuition-db-[0-9]+"} > cnpg_pg_stat_archiver_last_archived_time{namespace="tuition", pod=~"tuition-db-[0-9]+"})
+          for: 10m
+          labels:
+            severity: critical
+            namespace: tuition
+            service: backup
+          annotations:
+            summary: "WAL archiving to S3 is failing"
+            description: "tuition-db cannot archive WAL to s3://tuition-cnpg-backups. Check: kubectl -n tuition logs <primary pod> -c plugin-barman-cloud"
     - name: tuition-backups
       rules:
+        - alert: DatabaseBaseBackupStale
+          # Daily at 01:00 SGT. The Barman Cloud plugin publishes this metric
+          # (CNPG's own backup status fields are not updated for plugin backups).
+          expr: time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="tuition", pod=~"tuition-db-[0-9]+"}) > 26 * 3600 or absent(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="tuition", pod=~"tuition-db-[0-9]+"})
+          for: 15m
+          labels:
+            severity: warning
+            namespace: tuition
+            service: backup
+          annotations:
+            summary: "No CNPG base backup in over 26 hours"
+            description: "The newest tuition-db base backup in S3 is over 26 hours old (or none is reported). Check: kubectl -n tuition get backups.postgresql.cnpg.io"
         - alert: DatabaseBackupMissing
           # Nightly at 02:00 SGT: alert if the last success is over 26 hours old.
           expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-s3-backup"} > 26 * 3600

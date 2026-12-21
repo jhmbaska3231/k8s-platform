@@ -1,10 +1,17 @@
 # apps/tuition-app/base/backup/restore-job.yaml
-# Manual restore template, NOT deployed by Kustomize.
+# Manual restore of a nightly pg_dump INTO the running CNPG database, NOT
+# deployed by Kustomize. It replaces every table with the backup's contents.
+# (To go back to a point in time instead, restore CNPG's own backups into a
+# new Cluster: that is the faster, more precise path.)
 # Usage:
-#   1. Set BACKUP_FILE_NAME below (list backups with: aws s3 ls s3://<bucket>/postgres-backups/)
-#   2. kubectl apply -f apps/tuition-app/base/backup/restore-job.yaml   (namespace is set in the file)
+#   1. Stop the backend so nothing writes during the restore:
+#        kubectl -n tuition scale deploy/backend --replicas=0
+#   2. Pick a backup (list-backups-job.yaml), then create the Job with it:
+#        kubectl set env --local -f apps/tuition-app/base/backup/restore-job.yaml \
+#          -c postgres-s3-restore BACKUP_FILE_NAME=<file> -o yaml | kubectl create -f -
 #   3. kubectl -n tuition logs -f job/postgres-s3-restore
 #   4. kubectl -n tuition delete job postgres-s3-restore
+#   5. kubectl -n tuition scale deploy/backend --replicas=2
 # The image is pinned here because Kustomize does not process this file: keep the
 # tag equal to the one in overlays/production/kustomization.yaml.
 apiVersion: batch/v1
@@ -38,19 +45,24 @@ spec:
           env:
             - name: BACKUP_FILE_NAME
               value: "backup_YYYYMMDD_HHMMSS.dump"   # EDIT before each restore
+            # Writes must go to the primary.
             - name: PGHOST
-              value: "database-service"   # same-namespace Service name; listed in the TLS cert
+              value: "tuition-db-rw"
+            # CNPG's app user owns every object, so no superuser is needed.
             - name: PGUSER
-              value: "appuser"
+              valueFrom:
+                secretKeyRef:
+                  name: tuition-db-app
+                  key: username
             - name: PGPASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: db-credentials
+                  name: tuition-db-app
                   key: password
             - name: PGSSLMODE
               value: "verify-full"
             - name: PGSSLROOTCERT
-              value: "/etc/postgres-ca/server.crt"
+              value: "/etc/postgres-ca/ca.crt"
             - name: HOME
               value: "/tmp"
             - name: AWS_ACCESS_KEY_ID
@@ -102,12 +114,15 @@ spec:
               pg_dump --format=custom --compress=9 --file="/work/${PRE}" "${DB}"
               aws s3 cp "/work/${PRE}" "s3://${S3_BUCKET}/postgres-backups/${PRE}" --endpoint-url "${S3_ENDPOINT}" --only-show-errors
 
-              echo "Recreating ${DB}..."
-              # WITH (FORCE) terminates open connections (e.g. the backend pool)
-              psql -d postgres -v ON_ERROR_STOP=1 \
-                -c "DROP DATABASE IF EXISTS ${DB} WITH (FORCE);" \
-                -c "CREATE DATABASE ${DB} OWNER appuser;"
-              pg_restore --dbname="${DB}" --exit-on-error --verbose /work/restore.dump
+              # CNPG's app user may not drop or create databases, so the restore
+              # replaces the objects inside the existing one instead:
+              #   --clean --if-exists         drop each object before recreating it
+              #   --no-owner --no-privileges  everything ends up owned by the app user
+              #   --single-transaction        all or nothing: any error rolls back,
+              #                               leaving the current data untouched
+              echo "Restoring into ${DB} (one transaction)..."
+              pg_restore --dbname="${DB}" --clean --if-exists --no-owner --no-privileges \
+                --single-transaction --exit-on-error --verbose /work/restore.dump
 
               TABLES=$(psql -d "${DB}" -tA -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public';")
               echo "Restore complete: ${TABLES} tables in public at $(date)"
@@ -131,7 +146,7 @@ spec:
             claimName: backup-temp-storage-pvc
         - name: postgres-ca
           secret:
-            secretName: postgres-ssl-certs
+            secretName: tuition-db-ca
             items:
-              - key: server.crt
-                path: server.crt
+              - key: ca.crt
+                path: ca.crt

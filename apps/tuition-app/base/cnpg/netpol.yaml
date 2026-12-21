@@ -40,6 +40,28 @@ spec:
           port: 5432
         - protocol: TCP
           port: 8000
+    # Clients: the backend, and the pg_dump / restore drill / restore pods.
+    - from:
+        - podSelector:
+            matchLabels:
+              app: backend
+        - podSelector:
+            matchLabels:
+              app: postgres-backup
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Prometheus scrapes each instance's metrics exporter.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9187
   egress:
     - to:
         - podSelector:
