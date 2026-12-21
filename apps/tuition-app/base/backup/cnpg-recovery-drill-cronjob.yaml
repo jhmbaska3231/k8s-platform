@@ -1,0 +1,248 @@
+# apps/tuition-app/base/backup/cnpg-recovery-drill-cronjob.yaml
+# Monthly CNPG recovery drill: proves the S3 base backups + archived WAL can
+# rebuild the database, without touching production, and emails the report.
+#
+# It creates a temporary one-instance Cluster (tuition-db-drill) bootstrapped
+# from s3://tuition-cnpg-backups/tuition-db/ (newest base backup, then every
+# archived WAL file), compares its schema and row counts with production, and
+# deletes it. The temporary Cluster has no WAL archiving, so it can never write
+# into production's backups. If the drill FAILS, the Cluster is kept for
+# inspection; the next run (or "kubectl -n tuition delete cluster tuition-db-drill")
+# removes it. enablePDB: false means a leftover never blocks a node drain.
+#
+# Runs on the 2nd of each month at 03:00 SGT (the pg_dump drill runs on the 1st).
+# Run one now:  kubectl -n tuition create job --from=cronjob/cnpg-recovery-drill cnpg-drill-now
+# Read it:      kubectl -n tuition logs -f job/cnpg-drill-now
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cnpg-recovery-drill
+spec:
+  schedule: "0 3 2 * *"
+  timeZone: "Asia/Singapore"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0              # a failed drill is a finding, not something to retry
+      activeDeadlineSeconds: 3600  # give up after 1 hour
+      template:
+        metadata:
+          labels:
+            app: cnpg-recovery-drill   # cnpg-recovery-drill-netpol: API, DNS, production 5432
+            job-type: restore-drill    # restore-drill-netpol adds SMTP for the report email
+        spec:
+          serviceAccountName: cnpg-recovery-drill
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: cnpg-recovery-drill
+              image: wqlsu524/postgres-backup   # tag set by the overlay
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: DRILL
+                  value: "tuition-db-drill"
+                # Default connection = PRODUCTION primary, read-only use.
+                - name: PGHOST
+                  value: "tuition-db-rw"
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: tuition-db-app
+                      key: username
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: tuition-db-app
+                      key: password
+                - name: PGSSLMODE
+                  value: "verify-full"
+                - name: PGSSLROOTCERT
+                  value: "/etc/postgres-ca/ca.crt"
+                - name: HOME
+                  value: "/tmp"   # kubectl keeps its discovery cache under $HOME
+                - name: SMTP_URL
+                  value: "smtp://smtp.gmail.com:587"
+                - name: SMTP_USER
+                  value: "alerts@example.com"
+                - name: SMTP_PASS
+                  valueFrom:
+                    secretKeyRef:
+                      name: smtp-credentials
+                      key: password
+                - name: MAIL_TO
+                  value: "alerts@example.com"
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  # kubectl uses the pod's ServiceAccount token (in-cluster config).
+                  k() { kubectl -n tuition "$@"; }
+
+                  run_drill() {
+                    set -euo pipefail
+                    PROD_DB="tuition_center_production"
+                    # Every command against the temporary Cluster goes through this,
+                    # inside its pod as the local postgres superuser (no password).
+                    drill() { k exec "${DRILL}-1" -c postgres -- "$@"; }
+                    START=$SECONDS
+                    echo "=== CNPG recovery drill started at $(date -u) ==="
+                    pg_isready -t 30 >/dev/null
+                    echo "production:      $(psql -d "$PROD_DB" -tA -c 'SHOW server_version')"
+
+                    # 1. Same image as production, and what S3 can restore
+                    IMAGE=$(k get clusters.postgresql.cnpg.io tuition-db -o jsonpath='{.spec.imageName}')
+                    [ -n "$IMAGE" ] || { echo "FAIL: could not read production's imageName"; exit 1; }
+                    LAST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['tuition-db'].lastSuccessfulBackupTime}")
+                    FIRST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['tuition-db'].firstRecoverabilityPoint}")
+                    [ -n "$LAST" ] || { echo "FAIL: no base backup reported for tuition-db"; exit 1; }
+                    echo "recovery window: ${FIRST} until now"
+                    echo "newest backup:   ${LAST}"
+
+                    # 2. Remove a Cluster left by an earlier failed drill
+                    k delete clusters.postgresql.cnpg.io "$DRILL" --ignore-not-found --wait=true --timeout=5m
+
+                    # 3. Recover into a temporary Cluster (no WAL archiving, no PDB)
+                    T0=$SECONDS
+                    k create -f - <<EOF
+                  apiVersion: postgresql.cnpg.io/v1
+                  kind: Cluster
+                  metadata:
+                    name: ${DRILL}
+                    labels:
+                      app.kubernetes.io/part-of: tuition-app
+                      purpose: recovery-drill
+                  spec:
+                    instances: 1
+                    imageName: ${IMAGE}
+                    enablePDB: false
+                    bootstrap:
+                      recovery:
+                        source: tuition-db-archive
+                    externalClusters:
+                      - name: tuition-db-archive
+                        plugin:
+                          name: barman-cloud.cloudnative-pg.io
+                          parameters:
+                            barmanObjectName: tuition-cnpg-store
+                            serverName: tuition-db
+                    storage:
+                      storageClass: longhorn-cnpg
+                      size: 5Gi
+                    resources:
+                      requests:
+                        cpu: 100m
+                        memory: 256Mi
+                      limits:
+                        memory: 512Mi
+                    affinity:
+                      nodeSelector:
+                        node-role.kubernetes.io/worker: "worker"
+                  EOF
+                    k wait clusters.postgresql.cnpg.io/"$DRILL" --for=condition=Ready --timeout=30m
+                    RECOVERY_SECS=$((SECONDS - T0))
+                    echo "recovery OK:     ${RECOVERY_SECS}s (base backup from S3, then all archived WAL replayed)"
+                    echo "drill server:    $(drill psql -tA -c 'SHOW server_version'), data_checksums=$(drill psql -tA -c 'SHOW data_checksums')"
+
+                    # 4. The schema must match production exactly. Comments, blank
+                    #    lines and pg_dump's per-run \restrict keys are ignored.
+                    clean() { grep -vE '^(--|\\restrict|\\unrestrict|$)'; }
+                    pg_dump --schema-only --no-owner --no-privileges "$PROD_DB" | clean > /work/prod-schema.sql
+                    drill pg_dump --schema-only --no-owner --no-privileges "$PROD_DB" | clean > /work/drill-schema.sql
+                    if diff -q /work/prod-schema.sql /work/drill-schema.sql >/dev/null; then
+                      echo "schema:          identical to production ($(grep -c '^CREATE' /work/prod-schema.sql) CREATE statements)"
+                    else
+                      echo "FAIL: recovered schema differs from production:"
+                      diff /work/prod-schema.sql /work/drill-schema.sql | head -40
+                      exit 1
+                    fi
+
+                    # 5. Row counts side by side (production can legitimately have
+                    #    more rows: anything written after the last archived WAL)
+                    echo
+                    printf '%-32s %12s %12s\n' "TABLE" "PRODUCTION" "RECOVERED"
+                    DIFFS=0
+                    for t in $(drill psql -d "$PROD_DB" -tA -c "SELECT quote_ident(tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"); do
+                      P=$(psql -d "$PROD_DB" -tA -c "SELECT count(*) FROM public.${t}")
+                      R=$(drill psql -d "$PROD_DB" -tA -c "SELECT count(*) FROM public.${t}")
+                      NOTE=""
+                      if [ "$P" != "$R" ]; then NOTE="  <- differs (written after the last archived WAL?)"; DIFFS=$((DIFFS + 1)); fi
+                      printf '%-32s %12s %12s%s\n' "$t" "$P" "$R" "$NOTE"
+                    done
+
+                    echo
+                    echo "=== CNPG RECOVERY DRILL PASSED ==="
+                    echo "recovered from:    s3://tuition-cnpg-backups/tuition-db/ (newest backup ${LAST})"
+                    echo "recovery time:     ${RECOVERY_SECS}s (whole drill $((SECONDS - START))s)"
+                    echo "row differences:   ${DIFFS} table(s)"
+                  }
+
+                  run_drill 2>&1 | tee /work/report.txt
+                  RC=${PIPESTATUS[0]}
+                  if [ "$RC" -eq 0 ]; then
+                    RESULT="PASSED"
+                    # Clean up only after a pass; a failed drill's Cluster is kept for inspection.
+                    { echo; echo "cleanup: deleting ${DRILL}";
+                      k delete clusters.postgresql.cnpg.io "$DRILL" --wait=true --timeout=5m 2>&1 \
+                        || echo "WARNING: could not delete ${DRILL}; delete it by hand"; } | tee -a /work/report.txt
+                  else
+                    RESULT="FAILED (exit code ${RC})"
+                    { echo; echo "${DRILL} kept for inspection: kubectl -n tuition get cluster ${DRILL}"; } | tee -a /work/report.txt
+                  fi
+                  echo; echo "=== Result: ${RESULT} ==="
+
+                  # Email the report. The password goes in a netrc file (mode 600),
+                  # not on curl's command line, where other processes could read it.
+                  umask 077
+                  printf 'machine smtp.gmail.com login %s password %s\n' "$SMTP_USER" "$SMTP_PASS" > /tmp/netrc
+                  {
+                    printf 'From: Tuition cluster <%s>\n' "$SMTP_USER"
+                    printf 'To: %s\n' "$MAIL_TO"
+                    printf 'Subject: [tuition] Monthly CNPG recovery drill %s\n' "$RESULT"
+                    printf 'Date: %s\n\n' "$(date -R)"
+                    cat /work/report.txt
+                  } > /tmp/mail.txt
+                  if curl --silent --show-error --ssl-reqd --netrc-file /tmp/netrc \
+                       --url "$SMTP_URL" --mail-from "$SMTP_USER" --mail-rcpt "$MAIL_TO" \
+                       --upload-file /tmp/mail.txt; then
+                    echo "report emailed to ${MAIL_TO}"
+                  else
+                    echo "WARNING: could not email the report (the Job result still reflects the drill)"
+                  fi
+                  rm -f /tmp/netrc /tmp/mail.txt
+
+                  # The Job's own success/failure follows the drill, not the email.
+                  exit "$RC"
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: postgres-ca
+                  mountPath: /etc/postgres-ca
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "300m"
+                  memory: "256Mi"
+          volumes:
+            - name: work
+              emptyDir:
+                sizeLimit: 1Gi
+            - name: postgres-ca
+              secret:
+                secretName: tuition-db-ca
+                items:
+                  - key: ca.crt
+                    path: ca.crt

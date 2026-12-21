@@ -40,7 +40,8 @@ spec:
           port: 5432
         - protocol: TCP
           port: 8000
-    # Clients: the backend, and the pg_dump / restore drill / restore pods.
+    # Clients: the backend, the pg_dump / restore drill / restore pods, and the
+    # CNPG recovery drill (compares the recovered copy with production).
     - from:
         - podSelector:
             matchLabels:
@@ -48,6 +49,9 @@ spec:
         - podSelector:
             matchLabels:
               app: postgres-backup
+        - podSelector:
+            matchLabels:
+              app: cnpg-recovery-drill
       ports:
         - protocol: TCP
           port: 5432

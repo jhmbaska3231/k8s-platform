@@ -112,3 +112,14 @@ spec:
           annotations:
             summary: "No passing restore drill in over 35 days"
             description: "The postgres-restore-drill CronJob last passed {{ $value | humanizeDuration }} ago. Run one: kubectl -n tuition create job --from=cronjob/postgres-restore-drill drill-now"
+        - alert: CnpgRecoveryDrillMissing
+          # Monthly CNPG recovery drill (S3 base backup + WAL into a temporary Cluster).
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="cnpg-recovery-drill"} > 35 * 86400
+          for: 1h
+          labels:
+            severity: warning
+            namespace: tuition
+            service: backup
+          annotations:
+            summary: "No passing CNPG recovery drill in over 35 days"
+            description: "The cnpg-recovery-drill CronJob last passed {{ $value | humanizeDuration }} ago. Run one: kubectl -n tuition create job --from=cronjob/cnpg-recovery-drill cnpg-drill-now"

@@ -24,6 +24,9 @@ resources:
   - backup/netpol.yaml
   - backup/restore-drill-cronjob.yaml
   - backup/restore-drill-netpol.yaml
+  - backup/cnpg-recovery-drill-cronjob.yaml
+  - backup/cnpg-recovery-drill-rbac.yaml
+  - backup/cnpg-recovery-drill-netpol.yaml
   - middlewares.yaml
   - ingress.yaml
   - cert-manager-solver-netpol.yaml

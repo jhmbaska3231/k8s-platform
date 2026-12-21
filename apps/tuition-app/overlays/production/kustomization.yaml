@@ -16,10 +16,11 @@ images:
     newTag: v1.0.8
   - name: wqlsu524/tuition-frontend
     newTag: v1.0.3
-  # Toolbox for the backup and restore-drill CronJobs (images/postgres-backup). Keep
-  # restore-job.yaml (not processed by Kustomize) pinned to the same tag.
+  # Toolbox for the backup CronJob and both drills (images/postgres-backup); -3 adds
+  # kubectl. Keep restore-job.yaml and list-backups-job.yaml (not processed by
+  # Kustomize) pinned to the same tag.
   - name: wqlsu524/postgres-backup
-    newTag: pg18.7-aws2.37.12-2
+    newTag: pg18.7-aws2.37.12-3
   # Database server, backend wait-for-database, and the drill's scratch server.
   - name: postgres
     newTag: 18.7-trixie

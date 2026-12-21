@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: postgres-s3-restore
-          image: wqlsu524/postgres-backup:pg18.7-aws2.37.12-2
+          image: wqlsu524/postgres-backup:pg18.7-aws2.37.12-3
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

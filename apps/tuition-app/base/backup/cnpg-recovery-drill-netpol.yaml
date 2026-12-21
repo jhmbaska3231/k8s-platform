@@ -1,0 +1,46 @@
+# apps/tuition-app/base/backup/cnpg-recovery-drill-netpol.yaml
+# The CNPG recovery drill pod talks to the Kubernetes API (to create, wait for,
+# exec into and delete the temporary Cluster; exec also goes through the API)
+# and reads production over 5432. SMTP for the report comes from
+# restore-drill-netpol (job-type: restore-drill label). The temporary Cluster's
+# own pods are covered by cnpg-netpol, like any CNPG instance.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cnpg-recovery-drill-netpol
+spec:
+  podSelector:
+    matchLabels:
+      app: cnpg-recovery-drill
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: tuition-db
+      ports:
+        - protocol: TCP
+          port: 5432
+    # Kubernetes API: the real endpoint (k8s-master:6443) and the Service address.
+    - to:
+        - ipBlock:
+            cidr: 192.168.100.10/32
+      ports:
+        - protocol: TCP
+          port: 6443
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.1/32
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
