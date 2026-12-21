@@ -18,7 +18,7 @@ metadata:
   name: database
 spec:
   serviceName: database-service
-  replicas: 1
+  replicas: 0   # stopped at the CNPG cutover; kept for rollback until Phase 6
   selector:
     matchLabels:
       app: database
