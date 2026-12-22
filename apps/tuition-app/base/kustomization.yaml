@@ -6,9 +6,6 @@ namespace: tuition
 
 resources:
   - default-deny-netpol.yaml
-  - database/statefulset.yaml
-  - database/service.yaml
-  - database/netpol.yaml
   - backend/deployment.yaml
   - backend/service.yaml
   - backend/hpa.yaml

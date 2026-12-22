@@ -3,7 +3,7 @@
 # rebuild the database, without touching production, and emails the report.
 #
 # It creates a temporary one-instance Cluster (tuition-db-drill) bootstrapped
-# from s3://tuition-cnpg-backups/tuition-db/ (newest base backup, then every
+# from s3://tuition-cnpg-backups/<SOURCE_SERVER_NAME>/ (newest base backup, then every
 # archived WAL file), compares its schema and row counts with production, and
 # deletes it. The temporary Cluster has no WAL archiving, so it can never write
 # into production's backups. If the drill FAILS, the Cluster is kept for
@@ -52,6 +52,9 @@ spec:
               env:
                 - name: DRILL
                   value: "tuition-db-drill"
+                # Production's backup folder: must match serverName in cnpg/cluster.yaml.
+                - name: SOURCE_SERVER_NAME
+                  value: "tuition-db"
                 # Default connection = PRODUCTION primary, read-only use.
                 - name: PGHOST
                   value: "tuition-db-rw"
@@ -103,9 +106,9 @@ spec:
                     # 1. Same image as production, and what S3 can restore
                     IMAGE=$(k get clusters.postgresql.cnpg.io tuition-db -o jsonpath='{.spec.imageName}')
                     [ -n "$IMAGE" ] || { echo "FAIL: could not read production's imageName"; exit 1; }
-                    LAST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['tuition-db'].lastSuccessfulBackupTime}")
-                    FIRST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['tuition-db'].firstRecoverabilityPoint}")
-                    [ -n "$LAST" ] || { echo "FAIL: no base backup reported for tuition-db"; exit 1; }
+                    LAST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['${SOURCE_SERVER_NAME}'].lastSuccessfulBackupTime}")
+                    FIRST=$(k get objectstores.barmancloud.cnpg.io tuition-cnpg-store -o jsonpath="{.status.serverRecoveryWindow['${SOURCE_SERVER_NAME}'].firstRecoverabilityPoint}")
+                    [ -n "$LAST" ] || { echo "FAIL: no base backup reported for ${SOURCE_SERVER_NAME}"; exit 1; }
                     echo "recovery window: ${FIRST} until now"
                     echo "newest backup:   ${LAST}"
 
@@ -135,7 +138,7 @@ spec:
                           name: barman-cloud.cloudnative-pg.io
                           parameters:
                             barmanObjectName: tuition-cnpg-store
-                            serverName: tuition-db
+                            serverName: ${SOURCE_SERVER_NAME}
                     storage:
                       storageClass: longhorn-cnpg
                       size: 5Gi
@@ -182,7 +185,7 @@ spec:
 
                     echo
                     echo "=== CNPG RECOVERY DRILL PASSED ==="
-                    echo "recovered from:    s3://tuition-cnpg-backups/tuition-db/ (newest backup ${LAST})"
+                    echo "recovered from:    s3://tuition-cnpg-backups/${SOURCE_SERVER_NAME}/ (newest backup ${LAST})"
                     echo "recovery time:     ${RECOVERY_SECS}s (whole drill $((SECONDS - START))s)"
                     echo "row differences:   ${DIFFS} table(s)"
                   }

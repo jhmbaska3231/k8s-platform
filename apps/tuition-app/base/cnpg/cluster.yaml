@@ -27,37 +27,20 @@ spec:
       number: 1
       dataDurability: preferred
 
-  # One-time creation: initdb, then CNPG's import copies the data from the old
-  # StatefulSet database (pg_dump/pg_restore, read-only on the source). After
-  # the cluster exists, this section is no longer used.
+  # Used only when the cluster is first created (CNPG ignores later edits here):
+  # an EMPTY database owned by appuser, whose tables the app creates on first
+  # start. So a rebuild from git starts empty. To bring data back, recover from
+  # S3 into a new Cluster the way cnpg-recovery-drill does, or load a nightly
+  # pg_dump with backup/restore-job.yaml. (The original Cluster was created
+  # with an "import" from the old StatefulSet database, which no longer exists.)
   bootstrap:
     initdb:
       database: tuition_center_production
       owner: appuser
       dataChecksums: true
       encoding: UTF8
-      localeCollate: en_US.UTF-8   # same sort order as the old database
+      localeCollate: en_US.UTF-8
       localeCType: en_US.UTF-8
-      import:
-        type: microservice
-        databases:
-          - tuition_center_production
-        source:
-          externalCluster: legacy-db
-
-  externalClusters:
-    - name: legacy-db
-      connectionParameters:
-        host: database-service
-        user: appuser
-        dbname: tuition_center_production
-        sslmode: verify-full
-      password:
-        name: db-credentials
-        key: password
-      sslRootCert:
-        name: postgres-ssl-certs
-        key: server.crt
 
   storage:
     storageClass: longhorn-cnpg   # 1 Longhorn replica, on the instance's own node
@@ -83,3 +66,8 @@ spec:
       isWALArchiver: true
       parameters:
         barmanObjectName: tuition-cnpg-store
+        # Folder in the bucket: s3://tuition-cnpg-backups/<serverName>/. CNPG will
+        # not archive into a folder that already holds files, so a brand-new
+        # cluster (fresh rebuild, new app) needs a new value, e.g. tuition-db-v2.
+        # Keep SOURCE_SERVER_NAME in cnpg-recovery-drill-cronjob.yaml in step.
+        serverName: tuition-db

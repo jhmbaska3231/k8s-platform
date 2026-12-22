@@ -4,10 +4,8 @@ kind: Kustomization
 
 resources:
   - ../../base
-  - sealed-secrets/db-credentials.yaml
   - sealed-secrets/jwt-secret.yaml
   - sealed-secrets/s3-backup-credentials.yaml
-  - sealed-secrets/postgres-ssl-certs.yaml
   - sealed-secrets/smtp-credentials.yaml
   - sealed-secrets/cnpg-backup-s3.yaml
 
@@ -21,6 +19,7 @@ images:
   # Kustomize) pinned to the same tag.
   - name: wqlsu524/postgres-backup
     newTag: pg18.7-aws2.37.12-3
-  # Database server, backend wait-for-database, and the drill's scratch server.
+  # Backend wait-for-database (pg_isready) and the pg_dump drill's scratch server.
+  # The database itself runs CloudNativePG's image (cnpg/cluster.yaml).
   - name: postgres
     newTag: 18.7-trixie

@@ -106,11 +106,3 @@ spec:
     - ports:
         - protocol: TCP
           port: 443
-    # TEMPORARY (remove in Phase 6): CNPG's import reads from the old database.
-    - to:
-        - podSelector:
-            matchLabels:
-              app: database
-      ports:
-        - protocol: TCP
-          port: 5432
