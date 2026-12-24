@@ -91,7 +91,9 @@ spec:
             description: "The newest tuition-db base backup in S3 is over 26 hours old (or none is reported). Check: kubectl -n tuition get backups.postgresql.cnpg.io"
         - alert: DatabaseBackupMissing
           # Nightly at 02:00 SGT: alert if the last success is over 26 hours old.
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-s3-backup"} > 26 * 3600
+          # Before the first success (a fresh cluster), count from the CronJob's
+          # creation instead, so a job that never succeeds still alerts.
+          expr: time() - (kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-s3-backup"} or kube_cronjob_created{namespace="tuition", cronjob="postgres-s3-backup"}) > 26 * 3600
           for: 15m
           labels:
             severity: warning
@@ -103,7 +105,8 @@ spec:
         - alert: RestoreDrillMissing
           # Monthly drill: alert if the last passing drill is over 35 days old
           # (covers the CronJob being suspended, deleted or failing every month).
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-restore-drill"} > 35 * 86400
+          # Before the first success, count from the CronJob's creation instead.
+          expr: time() - (kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="postgres-restore-drill"} or kube_cronjob_created{namespace="tuition", cronjob="postgres-restore-drill"}) > 35 * 86400
           for: 1h
           labels:
             severity: warning
@@ -114,7 +117,8 @@ spec:
             description: "The postgres-restore-drill CronJob last passed {{ $value | humanizeDuration }} ago. Run one: kubectl -n tuition create job --from=cronjob/postgres-restore-drill drill-now"
         - alert: CnpgRecoveryDrillMissing
           # Monthly CNPG recovery drill (S3 base backup + WAL into a temporary Cluster).
-          expr: time() - kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="cnpg-recovery-drill"} > 35 * 86400
+          # Before the first success, count from the CronJob's creation instead.
+          expr: time() - (kube_cronjob_status_last_successful_time{namespace="tuition", cronjob="cnpg-recovery-drill"} or kube_cronjob_created{namespace="tuition", cronjob="cnpg-recovery-drill"}) > 35 * 86400
           for: 1h
           labels:
             severity: warning

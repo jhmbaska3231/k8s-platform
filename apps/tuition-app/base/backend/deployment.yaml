@@ -24,7 +24,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       # Wait until the CNPG primary accepts connections before starting the app.
       # tuition-db-rw has no endpoint until a primary is ready, so during the
-      # first creation (initdb + import) the backend waits here instead of
+      # first creation (initdb or recovery) the backend waits here instead of
       # crash-looping or writing to a half-built database.
       initContainers:
         - name: wait-for-database
