@@ -12,12 +12,14 @@ metadata:
     traefik.ingress.kubernetes.io/router.middlewares: tuition-rate-limit@kubernetescrd,tuition-in-flight-limit@kubernetescrd,tuition-body-size-limit@kubernetescrd
 spec:
   ingressClassName: traefik
+  # app.example.com is a placeholder: the overlay sets the real domain
+  # (DOMAIN in overlays/production/kustomization.yaml).
   tls:
     - hosts:
-        - tuition.walkonwater.foo
+        - app.example.com
       secretName: tuition-tls
   rules:
-    - host: tuition.walkonwater.foo
+    - host: app.example.com
       http:
         paths:
           - path: /api

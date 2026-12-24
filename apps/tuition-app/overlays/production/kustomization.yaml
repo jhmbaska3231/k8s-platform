@@ -9,6 +9,41 @@ resources:
   - sealed-secrets/smtp-credentials.yaml
   - sealed-secrets/cnpg-backup-s3.yaml
 
+# The site's domain, set once here. The replacements below copy it into the
+# Ingress (TLS host and rule host) and into the backend's FRONTEND_URL, so a
+# domain change is this one line. local-config keeps this ConfigMap out of
+# the cluster: Kustomize uses it during the build and then drops it.
+configMapGenerator:
+  - name: environment
+    literals:
+      - DOMAIN=tuition.walkonwater.foo
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        config.kubernetes.io/local-config: "true"
+
+replacements:
+  - source:
+      kind: ConfigMap
+      name: environment
+      fieldPath: data.DOMAIN
+    targets:
+      - select:
+          kind: Ingress
+          name: app-ingress
+        fieldPaths:
+          - spec.tls.0.hosts.0
+          - spec.rules.0.host
+      - select:
+          kind: Deployment
+          name: backend
+        fieldPaths:
+          - spec.template.spec.containers.[name=backend].env.[name=FRONTEND_URL].value
+        options:
+          # Replace only the part after "https://"
+          delimiter: "//"
+          index: 1
+
 images:
   - name: wqlsu524/tuition-backend
     newTag: v1.0.8
