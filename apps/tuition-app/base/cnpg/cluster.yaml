@@ -31,20 +31,26 @@ spec:
       number: 1
       dataDurability: preferred
 
-  # Used only when the cluster is first created (CNPG ignores later edits here):
-  # an EMPTY database owned by appuser, whose tables the app creates on first
-  # start. So a rebuild from git starts empty. To bring data back, recover from
-  # S3 into a new Cluster the way cnpg-recovery-drill does, or load a nightly
-  # pg_dump with backup/restore-job.yaml. (The original Cluster was created
-  # with an "import" from the old StatefulSet database, which no longer exists.)
+  # TEMPORARY (disaster-recovery.md, scenario c, option 1): this cluster is
+  # created by recovery from the backups in s3://tuition-cnpg-backups/tuition-db-v2/
+  # instead of starting empty. Once it is healthy, put back the plain initdb
+  # block and remove externalClusters (step 5, tidy up). CNPG reads bootstrap
+  # only when a cluster is first created, so editing it later changes nothing.
   bootstrap:
-    initdb:
+    recovery:
+      source: tuition-db-archive
+      # After recovery, CNPG makes sure this database and owner exist and sets
+      # the owner's password to the one it generates in Secret tuition-db-app.
       database: tuition_center_production
       owner: appuser
-      dataChecksums: true
-      encoding: UTF8
-      localeCollate: en_US.UTF-8
-      localeCType: en_US.UTF-8
+
+  externalClusters:
+    - name: tuition-db-archive
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: tuition-cnpg-store
+          serverName: tuition-db-v2       # the current folder: recover FROM it
 
   storage:
     storageClass: longhorn-cnpg   # 1 Longhorn replica, on the instance's own node
@@ -74,4 +80,4 @@ spec:
         # not archive into a folder that already holds files, so a brand-new
         # cluster (fresh rebuild, new app) needs a new value, e.g. tuition-db-v2.
         # Keep SOURCE_SERVER_NAME in cnpg-recovery-drill-cronjob.yaml in step.
-        serverName: tuition-db-v2
+        serverName: tuition-db-v3

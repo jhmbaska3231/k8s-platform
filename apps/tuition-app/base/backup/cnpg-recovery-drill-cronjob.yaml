@@ -54,7 +54,7 @@ spec:
                   value: "tuition-db-drill"
                 # Production's backup folder: must match serverName in cnpg/cluster.yaml.
                 - name: SOURCE_SERVER_NAME
-                  value: "tuition-db-v2"
+                  value: "tuition-db-v3"
                 # Default connection = PRODUCTION primary, read-only use.
                 - name: PGHOST
                   value: "tuition-db-rw"
