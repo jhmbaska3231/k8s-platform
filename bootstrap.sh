@@ -1,137 +1,83 @@
 #!/usr/bin/env bash
-# k8s-platform bootstrap: apply everything in order onto a fresh cluster.
-# Prereqs: kubeconfig working, Sealed Secrets files present in the repo,
-# and the sealing key pair (tls.crt + tls.key) in SEALED_KEY_DIR, kept OFF
-# the repo. The same key pair is loaded on every build and rebuild, so the
-# SealedSecrets committed here always decrypt.
+# k8s-platform bootstrap: everything Argo CD cannot get from git, then Argo CD.
+# Argo CD then installs every component from argocd/apps, in sync-wave order,
+# and keeps the cluster in sync with this repo from that point on.
+# Prereqs: kubeconfig working, and two keys kept OFF the repo:
+#   SEALED_KEY_DIR   the sealing key pair (tls.crt + tls.key): the committed
+#                    SealedSecrets only decrypt with this exact pair
+#   ARGOCD_KEY_FILE  Argo CD's read-only deploy key for this repo
 set -euo pipefail
 cd "$(dirname "$0")"   # all paths below are relative to the repo root
 
-# Pin every chart deliberately. Find current versions with:
-#   helm search repo <repo>/<chart> --versions | head -5
-METALLB_CHART_VERSION="0.16.2"
-TRAEFIK_CHART_VERSION="43.3.1"         # Helm only installs CRDs on first install; on upgrades apply them first (see chart release notes)
-LONGHORN_CHART_VERSION="1.13.0"        # re-check defaultBackupStore keys if the minor changes
-CERTMANAGER_CHART_VERSION="v1.21.3"    # jetstack versions start with "v"
-SEALEDSECRETS_CHART_VERSION="2.22.0"   # kubeseal on the host must match its appVersion
-MONITORING_CHART_VERSION="96.2.1"
-CNPG_CHART_VERSION="0.30.0"            # appVersion = operator 1.31.0 (supports K8s 1.35-1.37)
-BARMAN_PLUGIN_CHART_VERSION="0.9.0"    # appVersion = plugin v0.16.0 (needs operator >= 1.30 + cert-manager)
-
-for v in METALLB_CHART_VERSION TRAEFIK_CHART_VERSION LONGHORN_CHART_VERSION \
-         CERTMANAGER_CHART_VERSION SEALEDSECRETS_CHART_VERSION MONITORING_CHART_VERSION \
-         CNPG_CHART_VERSION BARMAN_PLUGIN_CHART_VERSION; do
-  [[ -n "${!v}" ]] || { echo "ERROR: ${v} is not set" >&2; exit 1; }
-done
-
-
-# Fail fast, before anything is installed, if the sealing key pair is missing.
+# = Argo CD v3.6.7. Must equal targetRevision in argocd/apps/argocd.yaml, the
+# Application through which Argo CD manages its own upgrades afterwards.
+ARGOCD_CHART_VERSION="10.20.14"
+# Must match repoURL in argocd/root.yaml and argocd/apps/*.yaml exactly:
+# Argo CD finds the repository credential by this URL.
+REPO_URL="git@github.com:jhmbaska3231/k8s-platform.git"
 SEALED_KEY_DIR="${SEALED_KEY_DIR:-$HOME/.secrets/sealed-secrets}"
-for f in tls.crt tls.key; do
-  [[ -f "${SEALED_KEY_DIR}/${f}" ]] || {
-    echo "ERROR: ${SEALED_KEY_DIR}/${f} not found (sealing key pair)" >&2
-    exit 1
-  }
+ARGOCD_KEY_FILE="${ARGOCD_KEY_FILE:-$HOME/.secrets/argocd/repo-key}"
+WAIT_MINUTES="${WAIT_MINUTES:-30}"
+
+# Fail fast, before anything is installed.
+for f in "${SEALED_KEY_DIR}/tls.crt" "${SEALED_KEY_DIR}/tls.key" "${ARGOCD_KEY_FILE}"; do
+  [[ -f "${f}" ]] || { echo "ERROR: ${f} not found" >&2; exit 1; }
 done
+grep -q "targetRevision: ${ARGOCD_CHART_VERSION}\$" argocd/apps/argocd.yaml || {
+  echo "ERROR: ARGOCD_CHART_VERSION differs from argocd/apps/argocd.yaml" >&2; exit 1; }
+kubectl get nodes > /dev/null
 
-# Admission webhooks can refuse connections for a few seconds after their
-# pods report Ready, so applies that hit a webhook are retried.
-retry() {
-  local attempts=10 delay=10 i
-  for ((i = 1; i <= attempts; i++)); do
-    "$@" && return 0
-    echo "  attempt ${i}/${attempts} failed, retrying in ${delay}s..."
-    sleep "${delay}"
-  done
-  echo "ERROR: gave up on: $*" >&2
-  return 1
-}
+echo "--- namespaces (Pod Security labels in place before any pod starts)"
+kubectl apply --server-side --field-manager=bootstrap -f infrastructure/00-namespaces/
 
-helm repo add metallb https://metallb.github.io/metallb --force-update
-helm repo add traefik https://traefik.github.io/charts --force-update
-helm repo add longhorn https://charts.longhorn.io --force-update
-helm repo add jetstack https://charts.jetstack.io --force-update
-helm repo add sealed-secrets https://bitnami.github.io/sealed-secrets --force-update
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update
-helm repo update
-
-echo "--- 00: namespaces and labels"
-kubectl apply -f infrastructure/00-namespaces/
-
-echo "--- 01: MetalLB"
-helm upgrade --install metallb metallb/metallb \
-  -n metallb-system --create-namespace --version "${METALLB_CHART_VERSION}" \
-  -f infrastructure/01-metallb/helm-values.yaml \
-  --wait --timeout 5m
-retry kubectl apply -f infrastructure/01-metallb/ipaddresspool.yaml
-
-echo "--- 02: Traefik ingress controller (pinned to 192.168.100.221)"
-helm upgrade --install traefik traefik/traefik \
-  -n traefik --create-namespace --version "${TRAEFIK_CHART_VERSION}" \
-  -f infrastructure/02-traefik/helm-values.yaml \
-  --wait --timeout 5m
-
-echo "--- 03: Longhorn"
-helm upgrade --install longhorn longhorn/longhorn \
-  -n longhorn-system --create-namespace --version "${LONGHORN_CHART_VERSION}" \
-  -f infrastructure/03-longhorn/helm-values.yaml \
-  --wait --timeout 10m
-retry kubectl apply -f infrastructure/03-longhorn/storageclasses.yaml
-retry kubectl apply -f infrastructure/03-longhorn/recurringjobs.yaml
-
-echo "--- 04: cert-manager"
-helm upgrade --install cert-manager jetstack/cert-manager \
-  -n cert-manager --create-namespace --version "${CERTMANAGER_CHART_VERSION}" \
-  -f infrastructure/04-cert-manager/helm-values.yaml \
-  --wait --timeout 5m
-retry kubectl apply -f infrastructure/04-cert-manager/cluster-issuer.yaml
-
-echo "--- 05: Sealed Secrets controller + infrastructure secrets"
-# Load sealing key before the controller starts, the label tells the
-# controller to use it instead of generating a new one.
+echo "--- sealing key (loaded before the Sealed Secrets controller starts)"
+# The label tells the controller to use this key instead of generating one.
 kubectl -n kube-system create secret tls sealed-secrets-byo-key \
   --cert="${SEALED_KEY_DIR}/tls.crt" --key="${SEALED_KEY_DIR}/tls.key" \
-  --dry-run=client -o yaml | kubectl apply -f -
+  --dry-run=client -o yaml | kubectl apply --server-side --field-manager=bootstrap -f -
 kubectl -n kube-system label secret sealed-secrets-byo-key \
   sealedsecrets.bitnami.com/sealed-secrets-key=active --overwrite
-helm upgrade --install sealed-secrets sealed-secrets/sealed-secrets \
-  -n kube-system --version "${SEALEDSECRETS_CHART_VERSION}" \
-  -f infrastructure/05-sealed-secrets/helm-values.yaml \
-  --wait --timeout 5m
-# Longhorn's backup target shows unavailable until this exists; it recovers
-# on its own at the next poll (pollInterval 300s).
-retry kubectl apply -f infrastructure/03-longhorn/longhorn-backup-credentials-sealed.yaml
 
-echo "--- 06: monitoring"
-# Grafana's chart expects this secret to exist before it starts.
-retry kubectl apply -f infrastructure/06-monitoring/grafana-admin-credentials-sealed.yaml
-# Alertmanager mounts its SMTP password secret at start-up.
-retry kubectl apply -f infrastructure/06-monitoring/alertmanager-smtp-sealed.yaml
-helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
-  -n monitoring --create-namespace --version "${MONITORING_CHART_VERSION}" \
-  -f infrastructure/06-monitoring/helm-values.yaml \
-  --wait --timeout 10m
-retry kubectl apply -f infrastructure/06-monitoring/servicemonitors.yaml
-retry kubectl apply -f infrastructure/06-monitoring/longhorn-metrics-netpol.yaml
-retry kubectl apply -f infrastructure/06-monitoring/tuition-prometheus-rules.yaml
-retry kubectl apply -f infrastructure/06-monitoring/storage-prometheus-rules.yaml
+echo "--- Argo CD ${ARGOCD_CHART_VERSION}"
+helm repo add argo https://argoproj.github.io/argo-helm --force-update
+helm repo update argo
+helm upgrade --install argocd argo/argo-cd -n argocd \
+  --version "${ARGOCD_CHART_VERSION}" -f argocd/values.yaml --wait --timeout 10m
 
-echo "--- 07: CloudNativePG operator + Barman Cloud plugin"
-# Installed after cert-manager (the plugin's certificates) and monitoring
-# (PodMonitor CRD), and before the app, whose Cluster resources need the CRDs.
-helm upgrade --install cnpg cnpg/cloudnative-pg \
-  -n cnpg-system --create-namespace --version "${CNPG_CHART_VERSION}" \
-  -f infrastructure/07-cloudnative-pg/operator-helm-values.yaml \
-  --wait --timeout 5m
-helm upgrade --install plugin-barman-cloud cnpg/plugin-barman-cloud \
-  -n cnpg-system --version "${BARMAN_PLUGIN_CHART_VERSION}" \
-  -f infrastructure/07-cloudnative-pg/plugin-helm-values.yaml \
-  --wait --timeout 5m
+echo "--- repository credential (read-only deploy key)"
+# Server-side apply keeps the private key out of the last-applied annotation.
+kubectl -n argocd create secret generic repo-k8s-platform \
+  --from-literal=type=git --from-literal=url="${REPO_URL}" \
+  --from-file=sshPrivateKey="${ARGOCD_KEY_FILE}" \
+  --dry-run=client -o yaml | kubectl apply --server-side --field-manager=bootstrap -f -
+kubectl -n argocd label secret repo-k8s-platform \
+  argocd.argoproj.io/secret-type=repository --overwrite
 
-echo "--- app: tuition-app production overlay"
-retry kubectl apply -k apps/tuition-app/overlays/production
+echo "--- root Application: Argo CD takes over from here"
+kubectl apply --server-side --field-manager=bootstrap -f argocd/root.yaml
+
+expected=$(( $(find argocd/apps -maxdepth 1 -name '*.yaml' | wc -l) + 1 ))   # + root
+echo "--- waiting up to ${WAIT_MINUTES} minutes for all ${expected} Applications to be Synced and Healthy"
+deadline=$(( SECONDS + WAIT_MINUTES * 60 ))
+while :; do
+  ready=$(kubectl -n argocd get applications \
+    -o jsonpath='{range .items[*]}{.status.sync.status}/{.status.health.status}{"\n"}{end}' \
+    2> /dev/null | grep -c '^Synced/Healthy$' || true)
+  echo "  $(date +%H:%M:%S)  ${ready}/${expected} Synced and Healthy"
+  [[ "${ready}" -eq "${expected}" ]] && break
+  if (( SECONDS > deadline )); then
+    echo "ERROR: not all Applications became Synced and Healthy in time:" >&2
+    kubectl -n argocd get applications >&2
+    exit 1
+  fi
+  sleep 30
+done
+
+# Argo CD now manages its own install (the "argocd" Application). Removing
+# Helm's release record means a stray "helm uninstall argocd" cannot delete
+# what Argo CD manages.
+kubectl -n argocd delete secret -l owner=helm,name=argocd --ignore-not-found
 
 echo ""
-echo "Bootstrap complete. Pods not yet Running/Completed (may take a few minutes):"
-kubectl get pods -A --no-headers | grep -vE 'Running|Completed' || echo "  none"
+echo "Bootstrap complete. Argo CD keeps the cluster in sync with git from now on."
+kubectl -n argocd get applications
