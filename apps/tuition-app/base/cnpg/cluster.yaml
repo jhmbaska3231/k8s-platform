@@ -10,6 +10,10 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: tuition-db
+  annotations:
+    # Argo CD never deletes this: not when it leaves git, not when the
+    # Application is deleted. Removing it is a deliberate kubectl step.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: 2
   # 18.7 "standard" variant (all locales), pinned to the exact image tested in

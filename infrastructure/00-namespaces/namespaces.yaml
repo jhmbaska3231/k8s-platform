@@ -5,10 +5,15 @@
 #   restricted - hardened workloads: non-root, no privilege escalation, no capabilities
 # warn/audit at "restricted" shows what would fail under the strictest level,
 # without blocking anything.
+#
+# Every namespace carries argocd.argoproj.io/sync-options: Prune=false,Delete=false:
+# Argo CD never deletes one, because deleting a namespace deletes everything in it.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: privileged   # speaker needs host network + NET_RAW
 ---
@@ -16,6 +21,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: traefik
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: restricted
@@ -25,6 +32,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: longhorn-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: privileged   # needs host disks and iSCSI
 ---
@@ -32,6 +41,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: cert-manager
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: restricted
@@ -41,6 +52,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: privileged   # node-exporter uses host network/PID
 ---
@@ -48,6 +61,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: tuition
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     # Every app pod already meets "restricted", so enforce it: a pod that
     # runs as root, escalates privileges or keeps capabilities is rejected.
@@ -59,9 +74,24 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: cnpg-system
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     # The CloudNativePG operator and Barman Cloud plugin charts already run
     # non-root, drop all capabilities and use the RuntimeDefault seccomp profile.
     pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
+  labels:
+    # Baseline until the install shows no "restricted" warnings for the
+    # Argo CD pods, then raise enforce to restricted.
+    pod-security.kubernetes.io/enforce: baseline
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted

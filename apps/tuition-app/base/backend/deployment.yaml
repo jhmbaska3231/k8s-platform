@@ -4,7 +4,8 @@ kind: Deployment
 metadata:
   name: backend
 spec:
-  replicas: 2
+  # No "replicas" here: the HPA (backend-hpa, minReplicas 2) owns the count. A
+  # fixed number in git would make Argo CD and the HPA undo each other.
   selector:
     matchLabels:
       app: backend

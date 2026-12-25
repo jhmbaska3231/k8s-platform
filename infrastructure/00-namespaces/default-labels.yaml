@@ -6,6 +6,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: default
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/warn: restricted

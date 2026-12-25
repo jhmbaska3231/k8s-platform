@@ -1,0 +1,39 @@
+# argocd/apps/metallb.yaml
+# MetalLB, the load balancer for Traefik's address.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: metallb
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: metallb-system
+  sources:
+    - repoURL: https://metallb.github.io/metallb
+      chart: metallb
+      targetRevision: 0.16.2
+      helm:
+        # Same release name as the original helm install, so every object
+        # keeps its name and Argo CD takes over the existing ones.
+        releaseName: metallb
+        valueFiles:
+          - $values/infrastructure/01-metallb/helm-values.yaml
+    - repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Chart apps never prune: a chart upgrade that stops rendering something
+    # (a CRD above all) must not delete it without a deliberate manual sync.
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

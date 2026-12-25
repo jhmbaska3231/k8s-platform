@@ -1,0 +1,93 @@
+# argocd/values.yaml
+# Argo CD itself. Used twice with the same chart version: bootstrap.sh installs
+# Argo CD once with these values, then the "argocd" Application
+# (argocd/apps/argocd.yaml) keeps it in sync from git, so upgrades are commits.
+# Chart 10.20.14 = Argo CD v3.6.7, the release that fixes the two critical
+# repo-server advisories of 2026-12-15. Keep the chart version in
+# argocd/apps/argocd.yaml and bootstrap.sh the same.
+
+# Not used: logins go through the built-in admin account only (no SSO), and
+# notifications are sent by Alertmanager like every other alert.
+dex:
+  enabled: false
+notifications:
+  enabled: false
+
+configs:
+  params:
+    # The UI is only reached through an SSH tunnel plus kubectl port-forward,
+    # so the server speaks plain HTTP inside that tunnel instead of using a
+    # self-signed certificate.
+    server.insecure: true
+    # Compare git with the cluster through a server-side dry run: fields that
+    # the API server, webhooks or operators fill in (defaults, CA bundles,
+    # CNPG's settings) are not reported as drift.
+    controller.diff.server.side: "true"
+  cm:
+    admin.enabled: true
+    statusbadge.enabled: false
+    # Argo CD no longer reports a child Application's health by default, so a
+    # parent would not wait for one sync wave to be healthy before the next.
+    # This restores that check for the app-of-apps ordering in argocd/apps.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil then
+        if obj.status.health ~= nil then
+          hs.status = obj.status.health.status
+          if obj.status.health.message ~= nil then
+            hs.message = obj.status.health.message
+          end
+        end
+      end
+      return hs
+
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # Exposes argocd_app_info (sync and health status of every Application) for
+  # the alert rules. The ServiceMonitor is only created once the
+  # kube-prometheus-stack CRDs exist (the chart checks the cluster's APIs).
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: prometheus   # the label kube-prometheus-stack selects on
+
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+applicationSet:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+redis:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

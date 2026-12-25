@@ -9,6 +9,10 @@ apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
   name: tuition-cnpg-store
+  annotations:
+    # Argo CD never deletes this: not when it leaves git, not when the
+    # Application is deleted. Removing it is a deliberate kubectl step.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   # Recovery window: any point in time within the last 14 days can be restored.
   # Older base backups and their WAL are deleted after the next backup completes.

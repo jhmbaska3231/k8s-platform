@@ -1,0 +1,40 @@
+# argocd/apps/monitoring.yaml
+# kube-prometheus-stack (Prometheus, Alertmanager, Grafana). Its CRDs are too
+# large for client-side apply, one reason every app uses server-side apply.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 96.2.1
+      helm:
+        # Same release name as the original helm install, so every object
+        # keeps its name and Argo CD takes over the existing ones.
+        releaseName: prometheus
+        valueFiles:
+          - $values/infrastructure/06-monitoring/helm-values.yaml
+    - repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Chart apps never prune: a chart upgrade that stops rendering something
+    # (a CRD above all) must not delete it without a deliberate manual sync.
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

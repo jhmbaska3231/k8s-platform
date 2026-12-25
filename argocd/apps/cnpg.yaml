@@ -1,0 +1,40 @@
+# argocd/apps/cnpg.yaml
+# CloudNativePG operator (chart 0.30.0 = operator 1.31.0). After monitoring,
+# for the PodMonitor CRD.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  sources:
+    - repoURL: https://cloudnative-pg.github.io/charts
+      chart: cloudnative-pg
+      targetRevision: 0.30.0
+      helm:
+        # Same release name as the original helm install, so every object
+        # keeps its name and Argo CD takes over the existing ones.
+        releaseName: cnpg
+        valueFiles:
+          - $values/infrastructure/07-cloudnative-pg/operator-helm-values.yaml
+    - repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Chart apps never prune: a chart upgrade that stops rendering something
+    # (a CRD above all) must not delete it without a deliberate manual sync.
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

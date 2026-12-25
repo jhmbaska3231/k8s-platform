@@ -1,0 +1,30 @@
+# argocd/apps/cert-manager-config.yaml
+# Let's Encrypt cluster issuers (needs cert-manager's CRDs, wave 1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager-config
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  source:
+    repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+    targetRevision: main
+    path: infrastructure/04-cert-manager
+    directory:
+      exclude: helm-values.yaml
+  syncPolicy:
+    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

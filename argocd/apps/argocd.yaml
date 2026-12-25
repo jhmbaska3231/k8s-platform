@@ -1,0 +1,40 @@
+# argocd/apps/argocd.yaml
+# Argo CD managing its own upgrades. Keep the chart version the same as in
+# bootstrap.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  sources:
+    - repoURL: https://argoproj.github.io/argo-helm
+      chart: argo-cd
+      targetRevision: 10.20.14
+      helm:
+        # Same release name as the original helm install, so every object
+        # keeps its name and Argo CD takes over the existing ones.
+        releaseName: argocd
+        valueFiles:
+          - $values/argocd/values.yaml
+    - repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Chart apps never prune: a chart upgrade that stops rendering something
+    # (a CRD above all) must not delete it without a deliberate manual sync.
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

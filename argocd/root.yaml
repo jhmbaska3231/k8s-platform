@@ -1,0 +1,25 @@
+# argocd/root.yaml
+# The root of the "app of apps": applied once by bootstrap.sh, it creates
+# every Application in argocd/apps and keeps that list in sync with git.
+# Removing a file from argocd/apps removes the Application but not what it
+# installed: the child Applications carry no deletion finalizer.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:jhmbaska3231/k8s-platform.git
+    targetRevision: main
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
