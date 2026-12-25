@@ -90,8 +90,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false   # never deleted by Argo CD
   labels:
-    # Baseline until the install shows no "restricted" warnings for the
-    # Argo CD pods, then raise enforce to restricted.
-    pod-security.kubernetes.io/enforce: baseline
+    # Every Argo CD pod already meets "restricted" (no warnings at install).
+    pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/audit: restricted

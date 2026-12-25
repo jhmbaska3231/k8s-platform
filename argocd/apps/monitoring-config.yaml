@@ -20,7 +20,12 @@ spec:
     directory:
       exclude: "{helm-values.yaml,*-sealed.yaml}"
   syncPolicy:
-    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Commits are applied automatically (Argo CD checks git every 3 minutes),
+    # objects removed from git are deleted (except those marked Prune=false),
+    # and changes made by hand to anything git defines are put back (selfHeal).
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - ServerSideApply=true
     retry:

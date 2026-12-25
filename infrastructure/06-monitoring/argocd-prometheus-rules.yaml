@@ -1,0 +1,49 @@
+# infrastructure/06-monitoring/argocd-prometheus-rules.yaml
+# Argo CD alerts. With automated sync, a commit that cannot be applied leaves
+# the cluster quietly running the previous state, so these rules make that
+# visible. argocd_app_info (one series per Application, with its sync and
+# health status as labels) comes from the Argo CD application controller,
+# scraped through the ServiceMonitor that the argocd chart creates.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus   # required: the chart only loads rules with its release label
+spec:
+  groups:
+    - name: argocd
+      rules:
+        - alert: ArgoAppUnhealthy
+          # Something an Application installed is broken or gone (a crash-looping
+          # Deployment, a Cluster that is not ready, a deleted object).
+          expr: argocd_app_info{health_status=~"Degraded|Missing|Unknown"} == 1
+          for: 10m
+          labels:
+            severity: critical
+            namespace: argocd
+          annotations:
+            summary: "Argo CD application {{ $labels.name }} is {{ $labels.health_status }}"
+            description: "{{ $labels.name }} has been {{ $labels.health_status }} for 10 minutes. Check: argocd app get {{ $labels.name }}"
+        - alert: ArgoAppOutOfSync
+          # Git and the cluster still differ 15 minutes later: the sync failed (a
+          # rejected manifest, a webhook down, git unreachable) or keeps failing.
+          expr: argocd_app_info{sync_status!="Synced"} == 1
+          for: 15m
+          labels:
+            severity: warning
+            namespace: argocd
+          annotations:
+            summary: "Argo CD application {{ $labels.name }} is out of sync"
+            description: "{{ $labels.name }} has been {{ $labels.sync_status }} for 15 minutes, so the cluster does not match git. Check: argocd app get {{ $labels.name }}"
+        - alert: ArgoCDMetricsMissing
+          # Without this metric the two rules above can never fire.
+          expr: absent(argocd_app_info)
+          for: 15m
+          labels:
+            severity: warning
+            namespace: argocd
+          annotations:
+            summary: "Argo CD metrics are missing"
+            description: "Prometheus has no argocd_app_info for 15 minutes: the Argo CD controller is down or not scraped, so failed syncs would go unnoticed."

@@ -27,9 +27,14 @@ spec:
       targetRevision: main
       ref: values
   syncPolicy:
-    # Sync starts by hand (adoption, phase 3); automated sync is added in phase 4.
+    # Commits are applied automatically (Argo CD checks git every 3 minutes),
+    # and changes made by hand to anything git defines are put back (selfHeal).
     # Chart apps never prune: a chart upgrade that stops rendering something
-    # (a CRD above all) must not delete it without a deliberate manual sync.
+    # (a CRD above all) must not delete it without a deliberate
+    # "argocd app sync <app> --prune".
+    automated:
+      prune: false
+      selfHeal: true
     syncOptions:
       - ServerSideApply=true
     retry:
