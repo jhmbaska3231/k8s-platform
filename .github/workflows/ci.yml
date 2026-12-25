@@ -1,0 +1,91 @@
+name: Lint and validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: the workflow only needs to read the code
+permissions:
+  contents: read
+
+env:
+  # Installed with "go install", so Go's checksum database verifies the download.
+  KUBECONFORM_VERSION: v0.7.0
+  # The cluster's Kubernetes version, for charts that check it.
+  KUBE_VERSION: "1.37.4"
+  # JSON schemas for custom resources (Argo CD, CNPG, cert-manager, Longhorn and
+  # more). A kind with no schema there is skipped, not failed, and the summary
+  # line counts the skipped ones.
+  CRD_SCHEMAS: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same hooks as on the dev VM (gitleaks, shellcheck, sealed-secret
+      # check, yaml checks), so a commit made without them is still caught.
+      - name: Run every pre-commit hook on every file
+        run: pipx run pre-commit run --all-files --show-diff-on-failure
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install kubeconform
+        run: |
+          go install "github.com/yannh/kubeconform/cmd/kubeconform@${KUBECONFORM_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # bootstrap.sh installs Argo CD and creates its repository credential;
+      # the Applications must use the same chart version and the same repoURL,
+      # or the rebuild installs one version and Argo CD another, or cannot
+      # read the repo at all.
+      - name: bootstrap.sh and the Argo CD Applications agree
+        run: |
+          chart=$(sed -n 's/^ARGOCD_CHART_VERSION="\(.*\)"$/\1/p' bootstrap.sh)
+          repo=$(sed -n 's/^REPO_URL="\(.*\)"$/\1/p' bootstrap.sh)
+          test -n "$chart" && test -n "$repo"
+          apps_chart=$(yq '.spec.sources[0].targetRevision' argocd/apps/argocd.yaml)
+          [ "$apps_chart" = "$chart" ] || { echo "chart version: bootstrap.sh $chart, argocd/apps/argocd.yaml $apps_chart"; exit 1; }
+          bad=$(grep -H 'repoURL: git@' argocd/root.yaml argocd/apps/*.yaml | grep -v "repoURL: ${repo}\$" || true)
+          [ -z "$bad" ] || { echo "repoURL differs from bootstrap.sh:"; echo "$bad"; exit 1; }
+
+      - name: Validate the app overlay as Argo CD renders it
+        run: |
+          kubectl kustomize apps/tuition-app/overlays/production \
+            | kubeconform -strict -summary -ignore-missing-schemas \
+                -schema-location default -schema-location "$CRD_SCHEMAS" -
+
+      - name: Validate the platform manifests and the Argo CD Applications
+        run: |
+          find infrastructure -name '*.yaml' ! -name '*helm-values.yaml' -print0 \
+            | xargs -0 kubeconform -strict -summary -ignore-missing-schemas \
+                -schema-location default -schema-location "$CRD_SCHEMAS"
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default -schema-location "$CRD_SCHEMAS" argocd/root.yaml argocd/apps/
+
+      # Each chart Application is rendered with exactly its chart, version,
+      # release name, namespace and values file, the way Argo CD renders it.
+      # A typo in a values file, or a chart version that no longer exists,
+      # fails here instead of as an OutOfSync Application after the push.
+      - name: Render every Helm chart the way Argo CD does, and validate it
+        run: |
+          for f in argocd/apps/*.yaml; do
+            chart=$(yq '.spec.sources[0].chart // ""' "$f")
+            [ -n "$chart" ] || continue
+            repo=$(yq '.spec.sources[0].repoURL' "$f")
+            version=$(yq '.spec.sources[0].targetRevision' "$f")
+            release=$(yq '.spec.sources[0].helm.releaseName' "$f")
+            namespace=$(yq '.spec.destination.namespace' "$f")
+            values=$(yq '.spec.sources[0].helm.valueFiles[0]' "$f" | sed 's|^\$values/||')
+            echo "::group::${release} (${chart} ${version})"
+            helm template "$release" "$chart" --repo "$repo" --version "$version" \
+              --namespace "$namespace" --kube-version "$KUBE_VERSION" -f "$values" > "/tmp/${release}.yaml"
+            kubeconform -summary -ignore-missing-schemas \
+              -schema-location default -schema-location "$CRD_SCHEMAS" "/tmp/${release}.yaml"
+            echo "::endgroup::"
+          done

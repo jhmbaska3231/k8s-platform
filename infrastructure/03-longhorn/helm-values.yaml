@@ -13,6 +13,13 @@ defaultSettings:
   # volume has been evicted and the volume detached, so the data on disk is
   # consistent and is reused when the node comes back.
   nodeDrainPolicy: allow-if-replica-is-stopped
+  # Only nodes labeled node.longhorn.io/create-default-disk=true get a Longhorn
+  # disk, so volume data is only ever stored on the workers (Ansible site.yml
+  # labels them before Longhorn is installed). The control-plane node keeps
+  # its 6 GB / 40 GB for etcd and the API server. Applies to nodes Longhorn
+  # sees for the first time; an existing node is changed by disabling
+  # scheduling on it (platform guide, Longhorn section).
+  createDefaultDiskLabeledNodes: true
 
 # Longhorn's pre-upgrade check runs as a Helm hook Job. Under Argo CD hooks run
 # on every sync, not only on upgrades, so the Longhorn docs recommend turning
