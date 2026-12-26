@@ -1,6 +1,6 @@
 # infrastructure/02-traefik/helm-values.yaml
 # Traefik ingress controller (replaces the retired one). Chart pinned in
-# bootstrap.sh.
+# argocd/apps/traefik.yaml.
 deployment:
   replicas: 2
 

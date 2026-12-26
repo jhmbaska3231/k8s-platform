@@ -72,6 +72,6 @@ spec:
         barmanObjectName: tuition-cnpg-store
         # Folder in the bucket: s3://tuition-cnpg-backups/<serverName>/. CNPG will
         # not archive into a folder that already holds files, so a brand-new
-        # cluster (fresh rebuild, new app) needs a new value, e.g. tuition-db-v2.
+        # cluster (fresh rebuild, new app) needs a new value; the next is tuition-db-v4.
         # Keep SOURCE_SERVER_NAME in cnpg-recovery-drill-cronjob.yaml in step.
         serverName: tuition-db-v3

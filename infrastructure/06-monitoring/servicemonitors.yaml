@@ -50,8 +50,8 @@ spec:
 ---
 # Longhorn's own metrics (disks, volumes, nodes), served by every
 # longhorn-manager pod on its "manager" port (9500). Defined here rather than
-# through the Longhorn chart because bootstrap.sh installs Longhorn (step 03)
-# before the ServiceMonitor CRD exists (step 06).
+# through the Longhorn chart because Longhorn installs in sync wave 1, before
+# kube-prometheus-stack creates the ServiceMonitor CRD (wave 3).
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:

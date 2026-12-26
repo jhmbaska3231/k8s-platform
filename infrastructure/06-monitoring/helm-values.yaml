@@ -1,5 +1,5 @@
 # infrastructure/06-monitoring/helm-values.yaml
-# kube-prometheus-stack — chart version pinned in bootstrap.sh
+# kube-prometheus-stack. The chart version is pinned in argocd/apps/monitoring.yaml.
 prometheus:
   prometheusSpec:
     retention: 5d

@@ -1,6 +1,6 @@
 # infrastructure/07-cloudnative-pg/operator-helm-values.yaml
-# CloudNativePG operator. The chart version is pinned in bootstrap.sh, and the
-# chart's appVersion pins the operator image (chart 0.30.0 = operator 1.31.0).
+# CloudNativePG operator. The chart version is pinned in argocd/apps/cnpg.yaml,
+# and the chart's appVersion pins the operator image (chart 0.30.0 = operator 1.31.0).
 # Postgres clusters themselves are defined with the app (Cluster resources);
 # the operator only watches and manages them.
 
