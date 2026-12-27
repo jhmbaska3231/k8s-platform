@@ -38,18 +38,13 @@ spec:
   # pg_dump with backup/restore-job.yaml. (The original Cluster was created
   # with an "import" from the old StatefulSet database, which no longer exists.)
   bootstrap:
-    recovery:
-      source: tuition-db-archive
+    initdb:
       database: tuition_center_production
       owner: appuser
-
-  externalClusters:
-    - name: tuition-db-archive
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: tuition-cnpg-store
-          serverName: tuition-db-v3
+      dataChecksums: true
+      encoding: UTF8
+      localeCollate: en_US.UTF-8
+      localeCType: en_US.UTF-8
 
   storage:
     storageClass: longhorn-cnpg   # 1 Longhorn replica, on the instance's own node
