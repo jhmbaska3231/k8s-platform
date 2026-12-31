@@ -38,13 +38,20 @@ spec:
   # pg_dump with backup/restore-job.yaml. (The original Cluster was created
   # with an "import" from the old StatefulSet database, which no longer exists.)
   bootstrap:
-    initdb:
+    recovery:
+      source: tuition-db-archive
+      # after recovery, cnpg makes sure this database and owner exist, and sets
+      # appuser's password to the one it generates in the tuition-db-app secret
       database: tuition_center_production
       owner: appuser
-      dataChecksums: true
-      encoding: UTF8
-      localeCollate: en_US.UTF-8
-      localeCType: en_US.UTF-8
+
+  externalClusters:
+    - name: tuition-db-archive
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: tuition-cnpg-store
+          serverName: tuition-db-v4       # recover FROM the current folder
 
   storage:
     storageClass: longhorn-cnpg   # 1 Longhorn replica, on the instance's own node
@@ -74,4 +81,4 @@ spec:
         # not archive into a folder that already holds files, so a brand-new
         # cluster (fresh rebuild, new app) needs a new value; the next is tuition-db-v4.
         # Keep SOURCE_SERVER_NAME in cnpg-recovery-drill-cronjob.yaml in step.
-        serverName: tuition-db-v4
+        serverName: tuition-db-v5
